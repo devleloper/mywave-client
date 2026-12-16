@@ -71,6 +71,10 @@ class LocalProxyServer {
     );
   }
 
+  void clearCredentials() {
+    _registry.clear();
+  }
+
   String proxyUrlFor(String trackId) {
     assert(_server != null, 'Call start() before proxyUrlFor().');
     return 'http://127.0.0.1:$port/$trackId.flac';
@@ -107,7 +111,8 @@ class LocalProxyServer {
     }
 
     try {
-      final upstreamRequest = http.Request('GET', targetUri)
+      final method = request.method.toUpperCase() == 'HEAD' ? 'HEAD' : 'GET';
+      final upstreamRequest = http.Request(method, targetUri)
         ..headers.addAll(forwardHeaders);
 
       final streamedResponse = await _httpClient.send(upstreamRequest);

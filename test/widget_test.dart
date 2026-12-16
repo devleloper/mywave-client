@@ -1,30 +1,89 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:mywave/main.dart';
+import 'package:http/http.dart' as http;
+import 'package:mywave/core/services/local_proxy_server.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyWaveApp());
+  group('LocalProxyServer', () {
+    late HttpServer upstream;
+    late LocalProxyServer proxy;
+    String? lastMethod;
+    Uri? lastUri;
+    String? lastApiKey;
+    String? lastStreamAuth;
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    setUp(() async {
+      lastMethod = null;
+      lastUri = null;
+      lastApiKey = null;
+      lastStreamAuth = null;
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+      upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      upstream.listen((req) async {
+        lastMethod = req.method;
+        lastUri = req.uri;
+        lastApiKey = req.headers.value('x-api-key');
+        lastStreamAuth = req.headers.value('x-stream-auth');
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.set('content-type', 'audio/flac');
+        if (req.method != 'HEAD') {
+          req.response.write('synthetic-audio');
+        }
+        await req.response.close();
+      });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      proxy = LocalProxyServer();
+      await proxy.start();
+    });
+
+    tearDown(() async {
+      await proxy.stop();
+      await upstream.close(force: true);
+    });
+
+    test('forwards credentials in headers only and never in upstream URL', () async {
+      proxy.registerTrack(
+        trackId: '42',
+        apiKey: 'synthetic-key',
+        arl: 'synthetic-arl',
+        backendBaseUrl: 'http://127.0.0.1:${upstream.port}/api/v1',
+      );
+
+      final res = await http.get(Uri.parse(proxy.proxyUrlFor('42')));
+      expect(res.statusCode, 200);
+      expect(res.body, 'synthetic-audio');
+      expect(lastMethod, 'GET');
+      expect(lastApiKey, 'synthetic-key');
+      expect(lastStreamAuth, 'synthetic-arl');
+      expect(lastUri?.queryParameters.containsKey('api_key'), isFalse);
+      expect(lastUri?.queryParameters.containsKey('arl'), isFalse);
+    });
+
+    test('preserves HEAD method for iOS AVPlayer probing', () async {
+      proxy.registerTrack(
+        trackId: '42',
+        apiKey: 'synthetic-key',
+        arl: 'synthetic-arl',
+        backendBaseUrl: 'http://127.0.0.1:${upstream.port}/api/v1',
+      );
+
+      final res = await http.head(Uri.parse(proxy.proxyUrlFor('42')));
+      expect(res.statusCode, 200);
+      expect(lastMethod, 'HEAD');
+    });
+
+    test('returns 404 after clearCredentials on profile switch', () async {
+      proxy.registerTrack(
+        trackId: '99',
+        apiKey: 'synthetic-key',
+        arl: 'synthetic-arl',
+        backendBaseUrl: 'http://127.0.0.1:${upstream.port}/api/v1',
+      );
+      proxy.clearCredentials();
+
+      final res = await http.get(Uri.parse(proxy.proxyUrlFor('99')));
+      expect(res.statusCode, 404);
+    });
   });
 }

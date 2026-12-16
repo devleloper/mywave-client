@@ -1,5 +1,6 @@
-# 🌊 MyWave - Audio Streaming Client
+# MyWave — Audio Streaming Client
 
+[![CI](https://github.com/devleloper/mywave-client/actions/workflows/ci.yml/badge.svg)](https://github.com/devleloper/mywave-client/actions/workflows/ci.yml)
 ![Flutter](https://img.shields.io/badge/Flutter-Cross--Platform-00AEFF?logo=flutter)
 ![BLoC](https://img.shields.io/badge/State_Management-BLoC-blue)
 ![Architecture](https://img.shields.io/badge/Architecture-Clean-success)
@@ -54,7 +55,7 @@ lib/
 ### Installation
 1. Clone the repository:
    ```bash
-   git clone <repository_url>
+   git clone https://github.com/devleloper/mywave-client.git
    ```
 2. Install dependencies:
    ```bash
@@ -62,8 +63,15 @@ lib/
    ```
 3. Run the app:
    ```bash
-   flutter run
+   flutter run --dart-define=API_URL=http://localhost:8000/api/v1
    ```
+
+### Tests & Releases
+```bash
+flutter analyze
+flutter test
+```
+Tagged releases are published on [GitHub Releases](https://github.com/devleloper/mywave-client/releases) paired with the matching private `mywave-server` tag. Native signed builds require owner signing credentials and ship as build-from-source.
 
 ## ⚖️ Disclaimer
 MyWave is developed strictly as a frontend client application and portfolio piece. The repository does not contain, host, or distribute any copyrighted media content, nor does it provide direct access to specific commercial streaming services out of the box. Users are solely responsible for the endpoints and data they connect to this client.

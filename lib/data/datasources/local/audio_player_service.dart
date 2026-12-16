@@ -153,8 +153,10 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
     }
 
     final backendBaseUrl = _resolveBackendBaseUrl();
-    final apiKey = dotenv.env['API_KEY'] ?? '';
-    final arl = userArl.isNotEmpty ? userArl : (dotenv.env['PROVIDER_ARL'] ?? '');
+    final apiKey = dotenv.isInitialized ? (dotenv.env['API_KEY'] ?? '') : '';
+    final envArl =
+        dotenv.isInitialized ? (dotenv.env['PROVIDER_ARL'] ?? '') : '';
+    final arl = userArl.isNotEmpty ? userArl : envArl;
 
     _proxyServer.registerTrack(
       trackId: track.id,
@@ -170,7 +172,12 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
   }
 
   String _resolveBackendBaseUrl() {
-    var url = dotenv.env['API_URL'] ?? 'http://localhost:3000';
+    const compileUrl = String.fromEnvironment(
+      'API_URL',
+      defaultValue: 'http://localhost:8000/api/v1',
+    );
+    final envUrl = dotenv.isInitialized ? dotenv.env['API_URL'] : null;
+    var url = (envUrl != null && envUrl.isNotEmpty) ? envUrl : compileUrl;
     if (url.endsWith('/')) url = url.substring(0, url.length - 1);
     return url;
   }

@@ -11,7 +11,11 @@ import 'package:screen_corner_radius/screen_corner_radius.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load(fileName: ".env");
+  try {
+    await dotenv.load(fileName: ".env");
+  } catch (_) {
+    // Optional local .env file; compile-time --dart-define values still apply.
+  }
   await configureDependencies();
 
   // Detect and cache screen corner radius with safety fallback
