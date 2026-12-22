@@ -14,6 +14,23 @@ rootProject.layout.buildDirectory.value(newBuildDir)
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
+
+    afterEvaluate {
+        plugins.withId("com.android.library") {
+            val androidExt = extensions.findByName("android")
+                as? com.android.build.gradle.LibraryExtension
+            if (androidExt != null) {
+                if (androidExt.namespace.isNullOrEmpty()) {
+                    androidExt.namespace = project.group.toString().ifEmpty {
+                        "dev.app.mywave.${project.name.replace('-', '_')}"
+                    }
+                }
+                if ((androidExt.compileSdk ?: 0) < 35) {
+                    androidExt.compileSdk = 36
+                }
+            }
+        }
+    }
 }
 
 subprojects {

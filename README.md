@@ -1,80 +1,45 @@
 # MyWave — Audio Streaming Client
 
-[![CI](https://github.com/devleloper/mywave-client/actions/workflows/ci.yml/badge.svg)](https://github.com/devleloper/mywave-client/actions/workflows/ci.yml)
-![Flutter](https://img.shields.io/badge/Flutter-Cross--Platform-00AEFF?logo=flutter)
-![BLoC](https://img.shields.io/badge/State_Management-BLoC-blue)
-![Architecture](https://img.shields.io/badge/Architecture-Clean-success)
-![License](https://img.shields.io/badge/License-Proprietary-red)
+MyWave is a cross-platform Flutter audio streaming client implementing the **FINAL / Claude** design system with dynamic cover-extracted theming, a unified responsive Mobile & Desktop shell, ten visual player styles over a single shared audio session, and full integration with the **MyWave Go API**.
 
-MyWave is a high-performance, cross-platform (Web, iOS, Android) audio streaming client designed to interface with custom REST APIs. Built with a strict Clean Architecture approach and enterprise-grade code quality, MyWave delivers a seamless, premium auditory and visual experience.
+## Platform Matrix
 
-Unlike traditional commercial streaming apps, MyWave operates as a standalone, white-label frontend client. It focuses on manual library management, privacy, and an anonymous profile system, allowing users to connect to their own compatible media servers or private endpoints.
+| Platform | Responsive Shell | Status |
+|---|---|---|
+| **macOS** | Compact Rail (`700–1159 px`) / Full Sidebar (`>=1160 px`) + 106 px bottom bar | Release bundle verifiable locally (unsigned without Apple signing credentials) |
+| **iOS** | Mobile floating dock (`<=699 px`) + compact mini-player + background audio + `PrivacyInfo.xcprivacy` | Unsigned archive verifiable on macOS/Xcode (`--no-codesign`) |
+| **Android** | Mobile/tablet adaptive layout + scoped `network_security_config.xml` + media service permissions | Release APK / AAB verifiable locally (unsigned without Play keystore) |
+| **Web** | Responsive Desktop & Mobile shell | Supported & built in CI |
 
-## ✨ Key Features
+## Key Features
 
-* **Custom Media Source Integration:** Connect the client to your preferred compatible API endpoint via a user-provided Access Token.
-* **Context-Aware Audio Player:** Smart playback queue that adapts to your context. Play from an Album for a strict tracklist order, or play from an Artist for a continuous mix, depending on API support.
-* **Offline Mode:** Download tracks directly to your device. Metadata is securely stored locally in an encrypted database for seamless offline access.
-* **Custom "Tiffany" UI:** A completely bespoke user interface rejecting standard Material design. Features fluid bounce animations, dynamic Light/Dark themes, and a signature "Liquid Glass" navigation bar.
-* **Advanced Routing:** Deep, complex navigation stacking (`Album -> Artist -> Album -> Track`) using `go_router` without losing application state.
+- **Unified Mobile & Desktop Interface:** One responsive codebase with two independent persistent toggles — **Dark Mode** and **Match cover colors** — plus WCAG AA contrast protection (`>=4.5:1`).
+- **Off-Frame Dynamic Cover Palette:** 64×64 pixel extraction with bounded LRU cache, race-safe track-ID cancellation, pre-warming, and `#293538` fallback for missing/monochrome covers.
+- **Ten Visual Styles, One Audio Engine:** `Cinema`, `Vinyl`, `Live lyrics`, `Tides`, `Cassette`, `Halo`, `Studio`, `Prism`, `Echo`, and `CD Case` share a single queue, position, transport, repeat, favorites, volume, and quality session. Switching styles never restarts playback.
+- **Honest Audio Quality:** Preferred quality (`Automatic`, `Standard`, `High`, `Lossless`) is stored separately from the actual decoded stream metadata (`Playing now`) reported by the server or local file.
+- **Offline Collection & Security:** Local Isar library for downloaded tracks, OS secure storage for Bearer tokens, single-flight token refresh, and private state wipe on Sign Out. See [SECURITY.md](SECURITY.md).
 
-## 🏗 Architecture & Tech Stack
+## Quickstart (with MyWave Go Backend)
 
-The project strictly follows **Clean Architecture** principles, dividing the codebase into `domain`, `data`, and `presentation` layers to ensure maximum scalability and testability.
-
-* **Framework:** Flutter (Cross-platform)
-* **State Management:** `flutter_bloc`
-* **Routing:** `go_router`
-* **Network:** `dio` (with custom interceptors for token injection)
-* **Storage:** `flutter_secure_storage` (for API tokens and sensitive data) & Local DB for downloaded metadata.
-* **Dependency Injection:** Configured for high performance and modularity.
-
-## 📂 Project Structure
-
-```text
-lib/
-├── core/               # App-wide constants, errors, and DI setup
-├── domain/             # Entities, Repositories (Interfaces), UseCases
-├── data/               # Models, Repositories (Implementations), API Clients
-└── presentation/       # UI Layer
-    ├── theme/          # Custom Tiffany color scheme, Typography, Animations
-    ├── widgets/        # Global reusable widgets (Liquid Glass Nav, Bounce Buttons)
-    └── features/       # Feature-driven structure (auth, home, search, player, collection)
-        └── [feature]/
-            ├── view/   # UI Screens
-            ├── bloc/   # State Management
-            └── widgets/# Feature-specific widgets
-```
-
-## 🚀 Getting Started
-
-### Prerequisites
-* Flutter SDK (Latest stable version)
-* A valid compatible API endpoint URL and Access Token (required during onboarding)
-
-### Installation
-1. Clone the repository:
+1. Start the Go backend in `../backend`:
    ```bash
-   git clone https://github.com/devleloper/mywave-client.git
+   cd ../backend && go run ./cmd/server
    ```
-2. Install dependencies:
+2. Install dependencies and run the Flutter client:
    ```bash
    flutter pub get
+   flutter run -d macos --dart-define=API_URL=http://127.0.0.1:8000/api/v1
    ```
-3. Run the app:
+3. Run static analysis and tests:
    ```bash
-   flutter run --dart-define=API_URL=http://localhost:8000/api/v1
+   flutter analyze
+   flutter test --coverage
    ```
 
-### Tests & Releases
-```bash
-flutter analyze
-flutter test
-```
-Tagged releases are published on [GitHub Releases](https://github.com/devleloper/mywave-client/releases) paired with the matching private `mywave-server` tag. Native signed builds require owner signing credentials and ship as build-from-source.
+## Limitations
 
-## ⚖️ Disclaimer
-MyWave is developed strictly as a frontend client application and portfolio piece. The repository does not contain, host, or distribute any copyrighted media content, nor does it provide direct access to specific commercial streaming services out of the box. Users are solely responsible for the endpoints and data they connect to this client.
+- Commercial streaming catalogs require an owner-provisioned licensed provider in `mywave-server`; local runs use the deterministic licensed synthetic WAV sample provider.
+- Signed App Store / TestFlight / Play Store artifacts require owner signing credentials configured in trusted CI secrets (never stored in Git).
 
 ---
 
