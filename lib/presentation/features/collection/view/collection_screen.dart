@@ -1,108 +1,301 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/di/injection.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/mywave_tokens.dart';
+import '../../../../domain/entities/album.dart';
+import '../../../../domain/entities/artist.dart';
 import '../../../../domain/entities/playback_context.dart';
 import '../../../../domain/entities/track.dart';
-import '../../../../domain/entities/artist.dart';
-import '../../../../domain/entities/album.dart';
+import '../../../../domain/repositories/download_repository.dart';
+import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
 import '../../player/bloc/audio_player_event.dart';
-import '../../../widgets/bounceable.dart';
 import '../bloc/collection_bloc.dart';
 import '../bloc/collection_event.dart';
 import '../bloc/collection_state.dart';
 
-class CollectionScreen extends StatelessWidget {
+enum _CollectionFilter { allTracks, downloaded }
+
+class CollectionScreen extends StatefulWidget {
   const CollectionScreen({super.key});
 
   @override
+  State<CollectionScreen> createState() => _CollectionScreenState();
+}
+
+class _CollectionScreenState extends State<CollectionScreen> {
+  _CollectionFilter _filter = _CollectionFilter.allTracks;
+  final Set<String> _removingIds = {};
+
+  Future<void> _removeDownload(BuildContext context, String trackId) async {
+    setState(() => _removingIds.add(trackId));
+    await Future.delayed(const Duration(milliseconds: 160));
+    if (getIt.isRegistered<DownloadRepository>()) {
+      await getIt<DownloadRepository>().removeDownloadedTrack(trackId);
+    }
+    if (context.mounted) {
+      context.read<CollectionBloc>().add(LoadCollectionEvent());
+    }
+    if (mounted) {
+      setState(() => _removingIds.remove(trackId));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final mw = context.mw;
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = width >= 700;
+    final hPad = width >= 1160 ? 44.0 : (width <= 370 ? 16.0 : 20.0);
+
     return BlocProvider(
-      create: (context) => getIt<CollectionBloc>()..add(LoadCollectionEvent()),
+      create: (_) => getIt<CollectionBloc>()..add(LoadCollectionEvent()),
       child: Scaffold(
+        backgroundColor: Colors.transparent,
         body: SafeArea(
+          bottom: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                padding: EdgeInsets.fromLTRB(
+                  hPad,
+                  isDesktop ? 28 : 14,
+                  hPad,
+                  14,
+                ),
                 child: Text(
-                  'Your Collection',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
+                  'Collection',
+                  style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                    fontSize: isDesktop ? 40 : 32,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
+              // Filter tabs with animated underline (180ms)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: hPad),
+                child: Row(
+                  children: [
+                    _FilterTab(
+                      label: 'All tracks',
+                      selected: _filter == _CollectionFilter.allTracks,
+                      onTap: () =>
+                          setState(() => _filter = _CollectionFilter.allTracks),
+                    ),
+                    const SizedBox(width: 24),
+                    _FilterTab(
+                      label: 'Downloaded',
+                      selected: _filter == _CollectionFilter.downloaded,
+                      onTap: () => setState(
+                        () => _filter = _CollectionFilter.downloaded,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
               Expanded(
                 child: BlocBuilder<CollectionBloc, CollectionState>(
                   builder: (context, state) {
                     if (state is CollectionLoading) {
-                      return const Center(
-                        child: CircularProgressIndicator(color: AppTheme.tiffanyBlue),
+                      return Center(
+                        child: CircularProgressIndicator(color: mw.action),
                       );
-                    } else if (state is CollectionError) {
+                    }
+                    if (state is CollectionError) {
                       return Center(
                         child: Text(
                           state.message,
-                          style: const TextStyle(color: Colors.redAccent),
+                          style: TextStyle(color: mw.danger),
                         ),
                       );
-                    } else if (state is CollectionLoaded) {
-                      final tracks = state.savedTracks;
+                    }
+                    if (state is CollectionLoaded) {
+                      final domainTracks = state.savedTracks
+                          .map(
+                            (local) => Track(
+                              id: local.providerId,
+                              title: local.title,
+                              durationSeconds: local.durationSeconds,
+                              isExplicit: local.isExplicit,
+                              localPath: local.localFilePath,
+                              isDownloaded: true,
+                              artist: local.artistId != null
+                                  ? Artist(
+                                      id: local.artistId!,
+                                      name: local.artistName ?? 'Unknown Artist',
+                                    )
+                                  : null,
+                              album: local.albumId != null
+                                  ? Album(
+                                      id: local.albumId!,
+                                      title: local.albumTitle ?? 'Unknown Album',
+                                      coverUrl: local.coverUrl,
+                                    )
+                                  : null,
+                            ),
+                          )
+                          .toList();
 
-                      if (tracks.isEmpty) {
+                      final visible = _filter == _CollectionFilter.downloaded
+                          ? domainTracks.where((t) => t.isDownloaded).toList()
+                          : domainTracks;
+
+                      if (visible.isEmpty) {
                         return Center(
-                          child: Text(
-                            'No downloaded tracks yet.\nStart saving your favorites!',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.54), fontSize: 16),
+                          child: Padding(
+                            padding: const EdgeInsets.all(28),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _filter == _CollectionFilter.downloaded
+                                      ? Icons.download_done_rounded
+                                      : Icons.library_music_outlined,
+                                  size: 46,
+                                  color: mw.textSecondary.withValues(alpha: 0.5),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _filter == _CollectionFilter.downloaded
+                                      ? 'No downloaded tracks yet.\nDownload tracks to listen offline.'
+                                      : 'Your collection is empty.\nSave or download tracks from Charts or Search.',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyLarge
+                                      ?.copyWith(color: mw.textSecondary),
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       }
 
+                      final activeId = context
+                          .watch<AudioPlayerBloc>()
+                          .state
+                          .currentTrack
+                          ?.id;
+
                       return ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                        itemCount: tracks.length + 1, // +1 for the bottom nav spacing
-                        itemBuilder: (context, index) {
-                          if (index == tracks.length) {
-                            return const SizedBox(height: 100);
-                          }
-
-                          final localTrack = tracks[index];
-                          // Map LocalTrack to Domain Track for the player
-                          final track = Track(
-                            id: localTrack.providerId,
-                            title: localTrack.title,
-                            durationSeconds: localTrack.durationSeconds,
-                            isExplicit: localTrack.isExplicit,
-                            localPath: localTrack.localFilePath,
-                            isDownloaded: true,
-                            artist: localTrack.artistId != null
-                                ? Artist(id: localTrack.artistId!, name: localTrack.artistName ?? 'Unknown')
-                                : null,
-                            album: localTrack.albumId != null
-                                ? Album(id: localTrack.albumId!, title: localTrack.albumTitle ?? 'Unknown', coverUrl: localTrack.coverUrl)
-                                : null,
+                        padding: EdgeInsets.fromLTRB(
+                          hPad,
+                          4,
+                          hPad,
+                          isDesktop ? 40 : 176,
+                        ),
+                        itemCount: visible.length,
+                        itemBuilder: (ctx, idx) {
+                          final tr = visible[idx];
+                          final removing = _removingIds.contains(tr.id);
+                          return AnimatedOpacity(
+                            duration: const Duration(milliseconds: 140),
+                            opacity: removing ? 0.0 : 1.0,
+                            child: AnimatedSize(
+                              duration: const Duration(milliseconds: 180),
+                              child: removing
+                                  ? const SizedBox.shrink()
+                                  : Padding(
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: MyWaveGlassCard(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 10,
+                                        ),
+                                        child: InkWell(
+                                          onTap: () {
+                                            context.read<AudioPlayerBloc>().add(
+                                              PlayTrackEvent(
+                                                track: tr,
+                                                initialQueue: visible,
+                                                context: const PlaybackContext(
+                                                  type: PlaybackContextType
+                                                      .collection,
+                                                  id: 'local_saved',
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          child: Row(
+                                            children: [
+                                              MyWaveCoverArtwork(
+                                                url: tr.album?.coverUrl,
+                                                width: 48,
+                                                height: 48,
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      tr.title,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        color: tr.id == activeId
+                                                            ? mw.action
+                                                            : mw.textPrimary,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        fontSize: 15,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      tr.artist?.name ??
+                                                          'Unknown Artist',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        color: mw.textSecondary,
+                                                        fontSize: 13,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              if (tr.isDownloaded)
+                                                Icon(
+                                                  Icons.download_done_rounded,
+                                                  color: mw.action,
+                                                  size: 20,
+                                                ),
+                                              IconButton(
+                                                tooltip: 'Remove download',
+                                                onPressed: () =>
+                                                    _removeDownload(ctx, tr.id),
+                                                icon: Icon(
+                                                  Icons.delete_outline_rounded,
+                                                  color: mw.textSecondary,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                tooltip: 'More options',
+                                                onPressed: () =>
+                                                    showTrackMenuModal(ctx, tr),
+                                                icon: Icon(
+                                                  Icons.more_horiz_rounded,
+                                                  color: mw.textSecondary,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                            ),
                           );
-
-                          return _CollectionTrackTile(track: track, index: index, allTracks: tracks.map((t) => Track(
-                            id: t.providerId,
-                            title: t.title,
-                            durationSeconds: t.durationSeconds,
-                            isExplicit: t.isExplicit,
-                            localPath: t.localFilePath,
-                            isDownloaded: true,
-                            artist: t.artistId != null ? Artist(id: t.artistId!, name: t.artistName ?? '') : null,
-                            album: t.albumId != null ? Album(id: t.albumId!, title: t.albumTitle ?? '', coverUrl: t.coverUrl) : null,
-                          )).toList());
                         },
                       );
                     }
-
                     return const SizedBox.shrink();
                   },
                 ),
@@ -115,93 +308,48 @@ class CollectionScreen extends StatelessWidget {
   }
 }
 
-class _CollectionTrackTile extends StatelessWidget {
-  final Track track;
-  final int index;
-  final List<Track> allTracks;
+class _FilterTab extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
-  const _CollectionTrackTile({
-    required this.track,
-    required this.index,
-    required this.allTracks,
+  const _FilterTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Bounceable(
-        onTap: () {
-          getIt<AudioPlayerBloc>().add(PlayTrackEvent(
-            track: track,
-            initialQueue: allTracks,
-            context: const PlaybackContext(
-              type: PlaybackContextType.collection,
-              id: 'local_saved',
+    final mw = context.mw;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? mw.textPrimary : mw.textSecondary,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                fontSize: 15,
+              ),
             ),
-          ));
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: track.album?.coverUrl != null
-                    ? CachedNetworkImage(
-                        imageUrl: track.album!.coverUrl!,
-                        width: 56,
-                        height: 56,
-                        fit: BoxFit.cover,
-                      )
-                    : Container(
-                        width: 56,
-                        height: 56,
-                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.12),
-                        child: Icon(Icons.music_note, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38)),
-                      ),
+            const SizedBox(height: 6),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: const Cubic(0.2, 0, 0, 1),
+              width: selected ? 44 : 0,
+              height: 2.5,
+              decoration: BoxDecoration(
+                color: mw.action,
+                borderRadius: BorderRadius.circular(2),
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      track.title,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 16,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      track.artist?.name ?? 'Unknown Artist',
-                      style: const TextStyle(
-                        color: AppTheme.tiffanyBlue,
-                        fontSize: 14,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Saved icon
-              const Icon(
-                Icons.download_done_rounded,
-                color: AppTheme.tiffanyBlue,
-                size: 24,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

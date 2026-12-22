@@ -1,59 +1,22 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+
+import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:palette_generator/palette_generator.dart';
-import '../../../../core/di/injection.dart';
-import '../../../../core/services/player_transition_service.dart';
-import '../../../../core/theme/app_theme.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/theme/mywave_tokens.dart';
+import '../../../../domain/repositories/audio_player_repository.dart';
+import '../../../core/bloc/app_settings_cubit.dart';
+import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
-import '../../../widgets/bounceable.dart';
 import '../../player/bloc/audio_player_event.dart';
 import '../../player/bloc/audio_player_state.dart';
 import '../../player/view/audio_player_screen.dart';
-import '../../../widgets/marquee_text.dart';
+import '../../profile/view/player_style_screen.dart';
 
-class _SquareRectTween extends RectTween {
-  _SquareRectTween({super.begin, super.end});
-
-  @override
-  Rect? lerp(double t) {
-    if (begin == null || end == null) return Rect.lerp(begin, end, t);
-    final center = Offset.lerp(begin!.center, end!.center, t)!;
-    final width = begin!.width + (end!.width - begin!.width) * t;
-    final height = begin!.height + (end!.height - begin!.height) * t;
-    return Rect.fromCenter(center: center, width: width, height: height);
-  }
-}
-
-Widget _getAlbumFlightShuttleBuilder(
-  BuildContext flightContext,
-  Animation<double> animation,
-  HeroFlightDirection flightDirection,
-  BuildContext fromHeroContext,
-  BuildContext toHeroContext,
-  Widget imageChild,
-) {
-  return AnimatedBuilder(
-    animation: animation,
-    builder: (context, child) {
-      // Use the same smooth ease curve for the flight
-      final t = Curves.easeInOutCubic.transform(animation.value);
-      // Interpolate radius from 10.0 (miniplayer) to 24.0 (full screen player)
-      final radius = 10.0 + 14.0 * t;
-      return AspectRatio(
-        aspectRatio: 1.0,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(radius),
-          child: imageChild,
-        ),
-      );
-    },
-  );
-}
-
+/// Unified responsive shell for Mobile (<=699), Compact Rail (700..1159),
+/// and Full Desktop Sidebar (>=1160) per Figma FINAL / Claude.
 class MainLayout extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -64,42 +27,67 @@ class MainLayout extends StatefulWidget {
 }
 
 class _MainLayoutState extends State<MainLayout> {
-  Color? _dominantColor;
-  String _lastCoverUrl = '';
+  String? _lastSyncedTrackId;
 
-  Future<void> _openAudioPlayer(BuildContext context) async {
+  void _syncCoverPalette(AudioPlayerState playerState) {
+    final track = playerState.currentTrack;
+    if (track?.id == _lastSyncedTrackId) return;
+    _lastSyncedTrackId = track?.id;
+    final next = playerState.nextTrack;
+    context.read<AppSettingsCubit>().updateActiveTrackArtwork(
+      trackId: track?.id,
+      coverUrl: track?.album?.coverUrl,
+      nextCoverUrl: next?.album?.coverUrl,
+      nextCoverKey: next?.album?.coverUrl ?? next?.id,
+    );
+  }
+
+  Future<void> _openFullPlayer(BuildContext context) async {
+    final reduce = MediaQuery.disableAnimationsOf(context);
     await Navigator.of(context, rootNavigator: true).push(
       PageRouteBuilder(
         opaque: false,
-        transitionDuration: const Duration(milliseconds: 600),
-        reverseTransitionDuration: const Duration(milliseconds: 600),
-        pageBuilder: (context, animation, secondaryAnimation) {
-          return AudioPlayerScreen(
-            dominantColor: _dominantColor ?? AppTheme.tiffanyBlue,
-            routeAnimation: animation,
+        transitionDuration: reduce
+            ? const Duration(milliseconds: 110)
+            : const Duration(milliseconds: 360),
+        reverseTransitionDuration: reduce
+            ? const Duration(milliseconds: 110)
+            : const Duration(milliseconds: 280),
+        pageBuilder: (ctx, animation, secondaryAnimation) =>
+            AudioPlayerScreen(routeAnimation: animation),
+        transitionsBuilder: (ctx, animation, secondaryAnimation, child) {
+          if (reduce) return FadeTransition(opacity: animation, child: child);
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: const Cubic(0.2, 0, 0, 1),
+            reverseCurve: const Cubic(0.4, 0, 1, 1),
           );
-        },
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return child;
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.08),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
         },
       ),
     );
   }
 
-  Future<void> _extractColor(String coverUrl) async {
-    if (coverUrl.isEmpty || coverUrl == _lastCoverUrl) return;
-    _lastCoverUrl = coverUrl;
-    try {
-      final palette = await PaletteGenerator.fromImageProvider(
-        CachedNetworkImageProvider(coverUrl),
-      );
-      if (palette.dominantColor != null && mounted) {
-        setState(() => _dominantColor = palette.dominantColor!.color);
-      }
-    } catch (_) {}
+  void _openPlayerStylePicker(BuildContext context) {
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (_) => PlayerStyleScreen(
+          onStyleApplied: () => _openFullPlayer(context),
+        ),
+      ),
+    );
   }
 
-  void _onTap(int index) {
+  void _onSelectTab(int index) {
     widget.navigationShell.goBranch(
       index,
       initialLocation: index == widget.navigationShell.currentIndex,
@@ -108,466 +96,588 @@ class _MainLayoutState extends State<MainLayout> {
 
   @override
   Widget build(BuildContext context) {
-    final transitionService = getIt<PlayerTransitionService>();
+    return BlocListener<AudioPlayerBloc, AudioPlayerState>(
+      listenWhen: (prev, curr) => prev.currentTrack?.id != curr.currentTrack?.id,
+      listener: (_, state) => _syncCoverPalette(state),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final isMobile = width <= 699;
+          final isCompactRail = width >= 700 && width <= 1159;
 
-    return Scaffold(
-      backgroundColor: const Color(
-        0xFF141414,
-      ), // Softer, lighter base color instead of pure black
-      body: ValueListenableBuilder<double>(
-        valueListenable: transitionService.expansionProgress,
-        builder: (context, progress, child) {
-          // progress is now pre-curved by AudioPlayerScreen
-          // Forward: easeOutQuart (instant), Reverse: easeInOutCubic (smooth)
-          final curvedProgress = progress;
-          final scale = 1.0 - (0.07 * curvedProgress);
-          final radius = transitionService.deviceCornerRadius.value;
+          return Scaffold(
+            backgroundColor: context.mw.background,
+            body: MyWaveAmbientBackground(
+              child: isMobile
+                  ? _buildMobileShell(context)
+                  : _buildDesktopShell(context, compactRail: isCompactRail),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
-          return Stack(
+  Widget _buildMobileShell(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    return Stack(
+      children: [
+        Positioned.fill(child: widget.navigationShell),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // 1. Background Content (Receding Stack)
-              Transform.scale(
-                scale: scale,
-                child: Padding(
-                  // Dynamic padding to enhance depth
-                  padding: EdgeInsets.all(curvedProgress * 2.5),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(radius),
-                    child: Stack(
-                      children: [
-                        widget.navigationShell,
-                        // Dimming overlay
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            ignoring: progress < 0.05,
-                            child: ColoredBox(
-                              color: Colors.black.withValues(
-                                alpha: curvedProgress * 0.55,
-                              ),
-                            ),
-                          ),
-                        ),
-                        // Liquid Glass Bottom Navigation
-                        Positioned(
-                          left: 24,
-                          right: 24,
-                          bottom: 32,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(40),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
-                              child: Container(
-                                height: 70,
-                                decoration: BoxDecoration(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.surface.withValues(alpha: 0.5),
-                                  borderRadius: BorderRadius.circular(40),
-                                  border: Border.all(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurface
-                                        .withValues(alpha: 0.1),
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceEvenly,
-                                  children: [
-                                    _NavItem(
-                                      icon: Icons.home_rounded,
-                                      label: 'Home',
-                                      isSelected:
-                                          widget.navigationShell.currentIndex ==
-                                          0,
-                                      onTap: () => _onTap(0),
-                                    ),
-                                    _NavItem(
-                                      icon: Icons.search_rounded,
-                                      label: 'Search',
-                                      isSelected:
-                                          widget.navigationShell.currentIndex ==
-                                          1,
-                                      onTap: () => _onTap(1),
-                                    ),
-                                    _NavItem(
-                                      icon: Icons.library_music_rounded,
-                                      label: 'Collection',
-                                      isSelected:
-                                          widget.navigationShell.currentIndex ==
-                                          2,
-                                      onTap: () => _onTap(2),
-                                    ),
-                                    _NavItem(
-                                      icon: Icons.person_rounded,
-                                      label: 'Profile',
-                                      isSelected:
-                                          widget.navigationShell.currentIndex ==
-                                          3,
-                                      onTap: () => _onTap(3),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+              BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+                builder: (context, state) {
+                  final track = state.currentTrack;
+                  if (track == null) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(19, 0, 19, 10),
+                    child: MobileMiniPlayerBar(
+                      state: state,
+                      onOpenPlayer: () => _openFullPlayer(context),
                     ),
+                  );
+                },
+              ),
+              MobileBottomDock(
+                currentIndex: widget.navigationShell.currentIndex,
+                bottomPadding: bottomInset,
+                onSelect: _onSelectTab,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDesktopShell(BuildContext context, {required bool compactRail}) {
+    return Column(
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              DesktopSidebarNav(
+                compact: compactRail,
+                currentIndex: widget.navigationShell.currentIndex,
+                onSelect: _onSelectTab,
+                onOpenPlayerStyle: () => _openPlayerStylePicker(context),
+              ),
+              Expanded(child: widget.navigationShell),
+            ],
+          ),
+        ),
+        BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+          builder: (context, state) {
+            if (state.currentTrack == null) return const SizedBox.shrink();
+            return DesktopBottomPlayerBar(
+              state: state,
+              onOpenPlayer: () => _openFullPlayer(context),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Mobile floating bottom dock matching Figma FINAL / Claude.
+class MobileBottomDock extends StatelessWidget {
+  final int currentIndex;
+  final double bottomPadding;
+  final ValueChanged<int> onSelect;
+
+  const MobileBottomDock({
+    super.key,
+    required this.currentIndex,
+    required this.bottomPadding,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final mw = context.mw;
+    final reduceTransparency = MediaQuery.highContrastOf(context);
+    final dockBg = reduceTransparency
+        ? (mw.isDark
+            ? MyWaveBaseColors.darkSurface
+            : MyWaveBaseColors.lightSurface)
+        : (mw.isDark
+            ? mw.background.withValues(alpha: 0.88)
+            : mw.surface.withValues(alpha: 0.94));
+
+    const items = [
+      (Icons.home_outlined, Icons.home_rounded, 'Home'),
+      (Icons.search_rounded, Icons.search_rounded, 'Search'),
+      (Icons.library_music_outlined, Icons.library_music_rounded, 'Collection'),
+      (Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: dockBg,
+        border: Border(top: BorderSide(color: mw.glassBorder, width: 0.6)),
+      ),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, bottomPadding > 0 ? bottomPadding : 10),
+      child: Row(
+        children: List.generate(items.length, (idx) {
+          final selected = idx == currentIndex;
+          final item = items[idx];
+          return Expanded(
+            child: Semantics(
+              selected: selected,
+              button: true,
+              label: item.$3,
+              child: InkWell(
+                onTap: () => onSelect(idx),
+                borderRadius: BorderRadius.circular(18),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: const Cubic(0.2, 0, 0, 1),
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? (mw.isDark
+                            ? Colors.white.withValues(alpha: 0.11)
+                            : mw.highlight.withValues(alpha: 0.85))
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        selected ? item.$2 : item.$1,
+                        size: 22,
+                        color: selected ? mw.textPrimary : mw.textSecondary,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.$3,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          color: selected ? mw.textPrimary : mw.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        width: selected ? 20 : 0,
+                        height: 2.5,
+                        decoration: BoxDecoration(
+                          color: mw.action,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+}
 
-              // 2. Mini Player Layer (Stationary Hero anchor)
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 110,
-                child: Opacity(
-                  opacity: (1.0 - progress * 5).clamp(0.0, 1.0),
-                  child: BlocConsumer<AudioPlayerBloc, AudioPlayerState>(
-                    listenWhen: (prev, curr) =>
-                        prev.currentTrack?.album?.coverUrl !=
-                        curr.currentTrack?.album?.coverUrl,
-                    listener: (context, state) {
-                      final url = state.currentTrack?.album?.coverUrl;
-                      if (url != null && url != _lastCoverUrl) {
-                        _extractColor(url);
-                      }
-                    },
-                    builder: (context, state) {
-                      final track = state.currentTrack;
-                      if (track == null) return const SizedBox.shrink();
+/// Compact mobile mini-player (height 63, cover gradient preserved even with Match cover off).
+class MobileMiniPlayerBar extends StatelessWidget {
+  final AudioPlayerState state;
+  final VoidCallback onOpenPlayer;
 
-                      if (track.album?.coverUrl != null &&
-                          _dominantColor == null &&
-                          _lastCoverUrl.isEmpty) {
-                        _extractColor(track.album!.coverUrl!);
-                      }
+  const MobileMiniPlayerBar({
+    super.key,
+    required this.state,
+    required this.onOpenPlayer,
+  });
 
-                      return SizedBox(
-                            height: 68,
-                            child: Stack(
+  @override
+  Widget build(BuildContext context) {
+    final track = state.currentTrack!;
+    final mw = context.mw;
+    final progress = state.duration.inMilliseconds > 0
+        ? (state.position.inMilliseconds / state.duration.inMilliseconds)
+            .clamp(0.0, 1.0)
+        : 0.0;
+
+    return Semantics(
+      label: 'Now playing ${track.title} by ${track.artist?.name ?? ''}',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: MediaQuery.highContrastOf(context)
+              ? ImageFilter.blur(sigmaX: 0, sigmaY: 0)
+              : ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: Container(
+            height: 63,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  Color.lerp(mw.playerDeepTone, mw.playerLight, 0.32)!
+                      .withValues(alpha: 0.92),
+                  mw.playerDeepTone.withValues(alpha: 0.88),
+                  Color.lerp(mw.playerDeepTone, mw.playerLight, 0.22)!
+                      .withValues(alpha: 0.92),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.16),
+                width: 0.8,
+              ),
+            ),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: onOpenPlayer,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 10, right: 6),
+                            child: Row(
                               children: [
-                                Positioned.fill(
-                                  child: Bounceable(
-                                    onTap: () => _openAudioPlayer(context),
-                                    child: Stack(
-                                      children: [
-                                        Positioned.fill(
-                                          child: Opacity(
-                                            opacity: progress == 0.0
-                                                ? 1.0
-                                                : 0.0,
-                                            child: ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(16),
-                                              child: BackdropFilter(
-                                                filter: ImageFilter.blur(
-                                                  sigmaX: 40,
-                                                  sigmaY: 40,
-                                                ),
-                                                child: const SizedBox.expand(),
-                                              ),
-                                            ),
-                                          ),
+                                MyWaveCoverArtwork(
+                                  url: track.album?.coverUrl,
+                                  width: 44,
+                                  height: 44,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        track.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
                                         ),
-                                        Positioned.fill(
-                                          child: Opacity(
-                                            opacity: progress == 0.0
-                                                ? 1.0
-                                                : 0.0,
-                                            child: Material(
-                                              type: MaterialType.transparency,
-                                              child: AnimatedContainer(
-                                                duration: const Duration(
-                                                  milliseconds: 800,
-                                                ),
-                                                curve: Curves.easeInOutSine,
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    begin: Alignment.centerLeft,
-                                                    end: Alignment.centerRight,
-                                                    colors: [
-                                                      (_dominantColor ??
-                                                              AppTheme
-                                                                  .tiffanyBlue)
-                                                          .withValues(
-                                                            alpha: 0.35,
-                                                          ),
-                                                      Theme.of(context)
-                                                          .colorScheme
-                                                          .surface
-                                                          .withValues(
-                                                            alpha: 0.5,
-                                                          ),
-                                                      Theme.of(context)
-                                                          .colorScheme
-                                                          .surface
-                                                          .withValues(
-                                                            alpha: 0.5,
-                                                          ),
-                                                    ],
-                                                    stops: const [
-                                                      0.0,
-                                                      0.4,
-                                                      1.0,
-                                                    ],
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(16),
-                                                  border: Border.all(
-                                                    color: Colors.white
-                                                        .withValues(alpha: 0.1),
-                                                    width: 0.5,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
+                                      ),
+                                      Text(
+                                        track.artist?.name ?? 'Unknown Artist',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.72,
                                           ),
+                                          fontSize: 12,
                                         ),
-                                        Positioned.fill(
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                SizedBox(
-                                                  width: 46,
-                                                  height: 46,
-                                                  child: Hero(
-                                                    tag:
-                                                        'player_cover_${track.id}',
-                                                    createRectTween:
-                                                        (begin, end) =>
-                                                            _SquareRectTween(
-                                                              begin: begin,
-                                                              end: end,
-                                                            ),
-                                                    flightShuttleBuilder:
-                                                        (
-                                                          flightContext,
-                                                          animation,
-                                                          flightDirection,
-                                                          fromHeroContext,
-                                                          toHeroContext,
-                                                        ) {
-                                                          return _getAlbumFlightShuttleBuilder(
-                                                            flightContext,
-                                                            animation,
-                                                            flightDirection,
-                                                            fromHeroContext,
-                                                            toHeroContext,
-                                                            track.album?.coverUrl !=
-                                                                    null
-                                                                ? CachedNetworkImage(
-                                                                    imageUrl: track
-                                                                        .album!
-                                                                        .coverUrl!,
-                                                                    fit: BoxFit
-                                                                        .cover,
-                                                                  )
-                                                                : Container(
-                                                                    color: AppTheme
-                                                                        .tiffanyBlue
-                                                                        .withValues(
-                                                                          alpha:
-                                                                              0.2,
-                                                                        ),
-                                                                    child: const Icon(
-                                                                      Icons
-                                                                          .music_note,
-                                                                      color: AppTheme
-                                                                          .tiffanyBlue,
-                                                                    ),
-                                                                  ),
-                                                          );
-                                                        },
-                                                    child: AspectRatio(
-                                                      aspectRatio: 1.0,
-                                                      child: ClipRRect(
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              10,
-                                                            ),
-                                                        child:
-                                                            track
-                                                                    .album
-                                                                    ?.coverUrl !=
-                                                                null
-                                                            ? CachedNetworkImage(
-                                                                imageUrl: track
-                                                                    .album!
-                                                                    .coverUrl!,
-                                                                width: 46,
-                                                                height: 46,
-                                                                fit: BoxFit
-                                                                    .cover,
-                                                              )
-                                                            : Container(
-                                                                width: 46,
-                                                                height: 46,
-                                                                color: AppTheme
-                                                                    .tiffanyBlue
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.2,
-                                                                    ),
-                                                                child: const Icon(
-                                                                  Icons
-                                                                      .music_note,
-                                                                  color: AppTheme
-                                                                      .tiffanyBlue,
-                                                                ),
-                                                              ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 12),
-                                                Expanded(
-                                                  child: Opacity(
-                                                    opacity: progress == 0.0
-                                                        ? 1.0
-                                                        : 0.0,
-                                                    child: Column(
-                                                      mainAxisAlignment:
-                                                          MainAxisAlignment
-                                                              .center,
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .start,
-                                                      children: [
-                                                        MarqueeText(
-                                                          text: track.title,
-                                                          style:
-                                                              const TextStyle(
-                                                                color: Colors
-                                                                    .white,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .bold,
-                                                                fontSize: 13,
-                                                              ),
-                                                        ),
-                                                        MarqueeText(
-                                                          text:
-                                                              track
-                                                                  .artist
-                                                                  ?.name ??
-                                                              '-',
-                                                          style: TextStyle(
-                                                            color: Colors.white
-                                                                .withValues(
-                                                                  alpha: 0.6,
-                                                                ),
-                                                            fontSize: 11,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 140),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          right: 12,
-                                          top: 0,
-                                          bottom: 0,
-                                          child: Opacity(
-                                            opacity: progress == 0.0
-                                                ? 1.0
-                                                : 0.0,
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Bounceable(
-                                                  onTap: () =>
-                                                      getIt<AudioPlayerBloc>()
-                                                          .add(
-                                                            SkipToPreviousEvent(),
-                                                          ),
-                                                  child: const Padding(
-                                                    padding: EdgeInsets.all(
-                                                      8.0,
-                                                    ),
-                                                    child: Icon(
-                                                      Icons
-                                                          .skip_previous_rounded,
-                                                      color: Colors.white,
-                                                      size: 28,
-                                                    ),
-                                                  ),
-                                                ),
-                                                Bounceable(
-                                                  onTap: () {
-                                                    if (state.isPlaying) {
-                                                      getIt<AudioPlayerBloc>()
-                                                          .add(PauseEvent());
-                                                    } else {
-                                                      getIt<AudioPlayerBloc>()
-                                                          .add(ResumeEvent());
-                                                    }
-                                                  },
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.all(
-                                                          8.0,
-                                                        ),
-                                                    child: Icon(
-                                                      state.isPlaying
-                                                          ? Icons.pause_rounded
-                                                          : Icons
-                                                                .play_arrow_rounded,
-                                                      color: Colors.white,
-                                                      size: 32,
-                                                    ),
-                                                  ),
-                                                ),
-                                                Bounceable(
-                                                  onTap: () =>
-                                                      getIt<AudioPlayerBloc>()
-                                                          .add(
-                                                            SkipToNextEvent(),
-                                                          ),
-                                                  child: const Padding(
-                                                    padding: EdgeInsets.all(
-                                                      8.0,
-                                                    ),
-                                                    child: Icon(
-                                                      Icons.skip_next_rounded,
-                                                      color: Colors.white,
-                                                      size: 28,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
-                          )
-                          .animate(key: const ValueKey('miniplayer_entrance'))
-                          .slideY(
-                            begin: 1.0,
-                            end: 0.0,
-                            duration: 400.ms,
-                            curve: Curves.easeOutQuart,
-                          );
-                    },
+                          ),
+                        ),
+                      ),
+                      _TransportMiniBtn(
+                        icon: Icons.skip_previous_rounded,
+                        label: 'Previous track',
+                        onTap: () => context
+                            .read<AudioPlayerBloc>()
+                            .add(SkipToPreviousEvent()),
+                      ),
+                      _TransportMiniBtn(
+                        icon: state.isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        label: state.isPlaying ? 'Pause' : 'Play',
+                        size: 28,
+                        onTap: () => context.read<AudioPlayerBloc>().add(
+                          state.isPlaying ? PauseEvent() : ResumeEvent(),
+                        ),
+                      ),
+                      _TransportMiniBtn(
+                        icon: Icons.skip_next_rounded,
+                        label: 'Next track',
+                        onTap: () => context
+                            .read<AudioPlayerBloc>()
+                            .add(SkipToNextEvent()),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                   ),
                 ),
-              ),
-            ],
+                // Bottom progress indicator hairline
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 2.5,
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: progress,
+                    child: ColoredBox(color: mw.playerAccent),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TransportMiniBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final double size;
+
+  const _TransportMiniBtn({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.size = 24,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Icon(icon, color: Colors.white, size: size),
+        ),
+      ),
+    );
+  }
+}
+
+/// Desktop full sidebar (226px) or compact rail (88px) matching Figma FINAL / Claude.
+class DesktopSidebarNav extends StatelessWidget {
+  final bool compact;
+  final int currentIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onOpenPlayerStyle;
+
+  const DesktopSidebarNav({
+    super.key,
+    required this.compact,
+    required this.currentIndex,
+    required this.onSelect,
+    required this.onOpenPlayerStyle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final mw = context.mw;
+    final sidebarWidth = compact ? 88.0 : 226.0;
+
+    const items = [
+      (Icons.home_outlined, Icons.home_rounded, 'Home'),
+      (Icons.search_rounded, Icons.search_rounded, 'Search'),
+      (Icons.library_music_outlined, Icons.library_music_rounded, 'Collection'),
+      (Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
+    ];
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      width: sidebarWidth,
+      decoration: BoxDecoration(
+        color: mw.isDark
+            ? mw.background.withValues(alpha: 0.72)
+            : mw.surface.withValues(alpha: 0.85),
+        border: Border(right: BorderSide(color: mw.glassBorder)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final isCompactNow = compact || box.maxWidth < 150;
+          return SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    isCompactNow ? 22 : 22,
+                    28,
+                    isCompactNow ? 22 : 20,
+                    32,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: isCompactNow
+                        ? MainAxisAlignment.center
+                        : MainAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset(
+                          'assets/brand/app_icon_lagoon.png',
+                          width: 38,
+                          height: 38,
+                          errorBuilder: (_, _, _) => Icon(
+                            Icons.waves_rounded,
+                            color: mw.action,
+                            size: 32,
+                          ),
+                        ),
+                      ),
+                      if (!isCompactNow) ...[
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(
+                            'MyWave',
+                            maxLines: 1,
+                            overflow: TextOverflow.fade,
+                            softWrap: false,
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                for (var i = 0; i < items.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 3,
+                    ),
+                    child: Tooltip(
+                      message: isCompactNow ? items[i].$3 : '',
+                      child: InkWell(
+                        onTap: () => onSelect(i),
+                        borderRadius: BorderRadius.circular(14),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          height: 48,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCompactNow ? 0 : 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: i == currentIndex
+                                ? (mw.isDark
+                                    ? Colors.white.withValues(alpha: 0.12)
+                                    : mw.highlight)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
+                            border: i == currentIndex
+                                ? Border.all(color: mw.glassBorder)
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: isCompactNow
+                                ? MainAxisAlignment.center
+                                : MainAxisAlignment.start,
+                            children: [
+                              Icon(
+                                i == currentIndex ? items[i].$2 : items[i].$1,
+                                color: i == currentIndex
+                                    ? mw.textPrimary
+                                    : mw.textSecondary,
+                                size: 21,
+                              ),
+                              if (!isCompactNow) ...[
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Text(
+                                    items[i].$3,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.fade,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      color: i == currentIndex
+                                          ? mw.textPrimary
+                                          : mw.textSecondary,
+                                      fontWeight: i == currentIndex
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 22),
+                  child: Tooltip(
+                    message: 'Player style',
+                    child: InkWell(
+                      onTap: onOpenPlayerStyle,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        height: 44,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isCompactNow ? 0 : 14,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: isCompactNow
+                              ? MainAxisAlignment.center
+                              : MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  EqualizerBarsIcon(
+                                    color: mw.textSecondary,
+                                    size: 15,
+                                  ),
+                                  if (!isCompactNow) ...[
+                                    const SizedBox(width: 12),
+                                    Flexible(
+                                      child: Text(
+                                        'Player style',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.fade,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          color: mw.textSecondary,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (!isCompactNow)
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: mw.textSecondary,
+                                size: 18,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -575,55 +685,350 @@ class _MainLayoutState extends State<MainLayout> {
   }
 }
 
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
+/// Desktop 106px bottom player bar: left track+heart, centered transport+scrubber, right quality+volume+expand.
+class DesktopBottomPlayerBar extends StatelessWidget {
+  final AudioPlayerState state;
+  final VoidCallback onOpenPlayer;
 
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
+  const DesktopBottomPlayerBar({
+    super.key,
+    required this.state,
+    required this.onOpenPlayer,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = isSelected
-        ? AppTheme.tiffanyBlue
-        : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.54);
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: color, size: isSelected ? 28 : 24),
-            const SizedBox(height: 4),
-            if (isSelected)
-              Container(
-                width: 4,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppTheme.tiffanyBlue,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.tiffanyBlue.withValues(alpha: 0.5),
-                      blurRadius: 4,
-                      spreadRadius: 1,
+    final track = state.currentTrack!;
+    final mw = context.mw;
+    final isFav = context.watch<AppSettingsCubit>().isFavorite(track.id);
+    final totalMs = state.duration.inMilliseconds.clamp(1, 36000000);
+    final posMs = state.position.inMilliseconds.clamp(0, totalMs);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final barW = constraints.maxWidth;
+        final showQualityPill = barW >= 1060;
+        final showVolume = barW >= 860;
+        final leftWidth = barW >= 1100 ? 270.0 : (barW >= 860 ? 210.0 : 180.0);
+        final rightWidth = showQualityPill ? 290.0 : (showVolume ? 170.0 : 60.0);
+
+        return Container(
+          height: 106,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color.lerp(mw.playerDeepTone, mw.playerLight, 0.35)!,
+                mw.playerDeepTone,
+                Color.lerp(mw.playerDeepTone, mw.playerLight, 0.30)!,
+              ],
+            ),
+            border: Border(
+              top: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+            ),
+          ),
+          padding: EdgeInsets.symmetric(horizontal: barW >= 900 ? 24 : 14),
+          child: Row(
+            children: [
+              // Left: Track info + favorite
+              SizedBox(
+                width: leftWidth,
+                child: Row(
+                  children: [
+                    InkWell(
+                      onTap: onOpenPlayer,
+                      borderRadius: BorderRadius.circular(10),
+                      child: MyWaveCoverArtwork(
+                        url: track.album?.coverUrl,
+                        width: 54,
+                        height: 54,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: InkWell(
+                        onTap: onOpenPlayer,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              track.artist?.name ?? 'Unknown Artist',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.72),
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (barW >= 820)
+                      IconButton(
+                        tooltip: isFav ? 'Remove favorite' : 'Add favorite',
+                        onPressed: () => context
+                            .read<AppSettingsCubit>()
+                            .toggleFavorite(track.id),
+                        icon: Icon(
+                          isFav
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          color: isFav ? mw.playerAccent : Colors.white,
+                          size: 21,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
+              // Center: Transport controls + scrubber
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            tooltip: 'Repeat',
+                            onPressed: () => context
+                                .read<AudioPlayerBloc>()
+                                .add(ToggleRepeatEvent()),
+                            icon: Icon(
+                              state.repeatMode == RepeatMode.one
+                                  ? Icons.repeat_one_rounded
+                                  : Icons.repeat_rounded,
+                              color: state.isRepeatEnabled
+                                  ? mw.playerAccent
+                                  : Colors.white70,
+                              size: 20,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Previous',
+                            onPressed: () => context
+                                .read<AudioPlayerBloc>()
+                                .add(SkipToPreviousEvent()),
+                            icon: const Icon(
+                              Icons.skip_previous_rounded,
+                              color: Colors.white,
+                              size: 26,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: () => context.read<AudioPlayerBloc>().add(
+                              state.isPlaying ? PauseEvent() : ResumeEvent(),
+                            ),
+                            customBorder: const CircleBorder(),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: mw.playerAccent,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                state.isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: mw.playerOnAccent,
+                                size: 26,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Next',
+                            onPressed: () => context
+                                .read<AudioPlayerBloc>()
+                                .add(SkipToNextEvent()),
+                            icon: const Icon(
+                              Icons.skip_next_rounded,
+                              color: Colors.white,
+                              size: 26,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Open lyrics',
+                            onPressed: onOpenPlayer,
+                            icon: const Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              color: Colors.white70,
+                              size: 20,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Row(
+                        children: [
+                          Text(
+                            formatDuration(state.position),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 11,
+                            ),
+                          ),
+                          Expanded(
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 3,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 5,
+                                ),
+                                overlayShape: const RoundSliderOverlayShape(
+                                  overlayRadius: 12,
+                                ),
+                                activeTrackColor: mw.playerAccent,
+                                inactiveTrackColor: Colors.white24,
+                                thumbColor: Colors.white,
+                              ),
+                              child: Slider(
+                                value: posMs.toDouble(),
+                                min: 0,
+                                max: totalMs.toDouble(),
+                                onChanged: (v) =>
+                                    context.read<AudioPlayerBloc>().add(
+                                      SeekEvent(
+                                        Duration(milliseconds: v.round()),
+                                      ),
+                                    ),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            formatDuration(state.duration),
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-          ],
-        ),
-      ),
+
+              // Right: Quality pill + volume + expand
+              SizedBox(
+                width: rightWidth,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (showQualityPill) ...[
+                      Flexible(
+                        child: InkWell(
+                          onTap: () => showAudioQualityModal(context),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                EqualizerBarsIcon(
+                                  color: mw.playerAccent,
+                                  size: 12,
+                                ),
+                                const SizedBox(width: 7),
+                                Flexible(
+                                  child: Text(
+                                    state.actualFormat.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    if (showVolume) ...[
+                      const Icon(
+                        Icons.volume_up_rounded,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
+                      SizedBox(
+                        width: 74,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 4,
+                            ),
+                            overlayShape: const RoundSliderOverlayShape(
+                              overlayRadius: 10,
+                            ),
+                            activeTrackColor: mw.playerAccent,
+                            inactiveTrackColor: Colors.white24,
+                            thumbColor: Colors.white,
+                          ),
+                          child: Slider(
+                            value: state.volume,
+                            min: 0,
+                            max: 1,
+                            onChanged: (v) => context
+                                .read<AudioPlayerBloc>()
+                                .add(SetVolumeEvent(v)),
+                          ),
+                        ),
+                      ),
+                    ],
+                    IconButton(
+                      tooltip: 'Open full-screen player',
+                      onPressed: onOpenPlayer,
+                      icon: const Icon(
+                        Icons.open_in_full_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
