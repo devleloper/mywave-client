@@ -13,4 +13,5 @@ enum PlaybackContextType {
   artist,
   collection,
   search,
+  chart,
 }

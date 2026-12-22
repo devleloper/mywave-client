@@ -1,94 +1,139 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'mywave_tokens.dart';
+
 class AppTheme {
-  static const Color tiffanyBlue = Color(0xFF0ABAB5);
-  static const Color backgroundDark = Color.fromARGB(255, 17, 17, 17);
-  static const Color surfaceDark = Color(0xFF1A1A1A);
+  static const Color tiffanyBlue = MyWaveBaseColors.darkAction;
+  static const Color backgroundDark = MyWaveBaseColors.darkBackground;
+  static const Color surfaceDark = MyWaveBaseColors.darkSurface;
 
-  static const Color backgroundLight = Color(0xFFF5F5F7);
-  static const Color surfaceLight = Color(0xFFFFFFFF);
-  static const Color textLight = Color(0xFF1D1D1F);
+  static const Color backgroundLight = MyWaveBaseColors.lightBackground;
+  static const Color surfaceLight = MyWaveBaseColors.lightSurface;
+  static const Color textLight = MyWaveBaseColors.lightTextPrimary;
 
-  static TextTheme _buildTextTheme(TextTheme base, Color color) {
+  static TextStyle _manrope(
+    double size,
+    FontWeight weight,
+    Color color, {
+    double? height,
+    double? letterSpacing,
+  }) {
+    if (!GoogleFonts.config.allowRuntimeFetching) {
+      return TextStyle(
+        fontSize: size,
+        fontWeight: weight,
+        color: color,
+        height: height,
+        letterSpacing: letterSpacing,
+      );
+    }
+    try {
+      return GoogleFonts.manrope(
+        fontSize: size,
+        fontWeight: weight,
+        color: color,
+        height: height,
+        letterSpacing: letterSpacing,
+      );
+    } catch (_) {
+      return TextStyle(
+        fontFamily: 'Manrope',
+        fontSize: size,
+        fontWeight: weight,
+        color: color,
+        height: height,
+        letterSpacing: letterSpacing,
+      );
+    }
+  }
+
+  static TextTheme _buildTextTheme(TextTheme base, MyWaveThemeTokens tokens) {
+    final p = tokens.textPrimary;
+    final s = tokens.textSecondary;
     return base.copyWith(
-      displayLarge: GoogleFonts.outfit(
-        color: color,
-        fontWeight: FontWeight.bold,
-      ),
-      displayMedium: GoogleFonts.outfit(
-        color: color,
-        fontWeight: FontWeight.bold,
-      ),
-      displaySmall: GoogleFonts.outfit(
-        color: color,
-        fontWeight: FontWeight.bold,
-      ),
-      headlineLarge: GoogleFonts.outfit(
-        color: color,
-        fontWeight: FontWeight.bold,
-      ),
-      headlineMedium: GoogleFonts.outfit(
-        color: color,
-        fontWeight: FontWeight.bold,
-      ),
-      headlineSmall: GoogleFonts.outfit(
-        color: color,
-        fontWeight: FontWeight.bold,
-      ),
-      titleLarge: GoogleFonts.outfit(color: color, fontWeight: FontWeight.w600),
-      titleMedium: GoogleFonts.outfit(
-        color: color,
-        fontWeight: FontWeight.w600,
-      ),
-      titleSmall: GoogleFonts.outfit(color: color, fontWeight: FontWeight.w600),
-      bodyLarge: GoogleFonts.outfit(color: color),
-      bodyMedium: GoogleFonts.outfit(color: color),
-      bodySmall: GoogleFonts.outfit(color: color.withValues(alpha: 0.6)),
-      labelLarge: GoogleFonts.outfit(color: color, fontWeight: FontWeight.w500),
+      displayLarge: _manrope(52, FontWeight.w800, p, letterSpacing: -1.5),
+      displayMedium: _manrope(40, FontWeight.w800, p, letterSpacing: -1.2),
+      displaySmall: _manrope(30, FontWeight.w800, p, letterSpacing: -0.9),
+      headlineLarge: _manrope(30, FontWeight.w800, p, letterSpacing: -0.8),
+      headlineMedium: _manrope(22, FontWeight.w700, p, letterSpacing: -0.4),
+      headlineSmall: _manrope(18, FontWeight.w700, p, letterSpacing: -0.2),
+      titleLarge: _manrope(18, FontWeight.w700, p),
+      titleMedium: _manrope(16, FontWeight.w700, p, letterSpacing: -0.15),
+      titleSmall: _manrope(15, FontWeight.w600, p),
+      bodyLarge: _manrope(16, FontWeight.w500, p),
+      bodyMedium: _manrope(14, FontWeight.w500, p),
+      bodySmall: _manrope(12, FontWeight.w500, s),
+      labelLarge: _manrope(15, FontWeight.w700, p),
+      labelMedium: _manrope(14, FontWeight.w600, s),
+      labelSmall: _manrope(12, FontWeight.w600, s),
     );
   }
 
-  static ThemeData get darkTheme {
-    final base = ThemeData.dark();
+  static ThemeData buildTheme({
+    required bool isDark,
+    required bool matchCoverColors,
+    required CoverPalette coverPalette,
+    bool hasActiveTrack = false,
+  }) {
+    final tokens = MyWaveThemeTokens.resolve(
+      isDark: isDark,
+      matchCoverColors: matchCoverColors,
+      palette: coverPalette,
+      hasActiveTrack: hasActiveTrack,
+    );
+
+    final base = isDark ? ThemeData.dark(useMaterial3: true) : ThemeData.light(useMaterial3: true);
+    final scheme = isDark
+        ? ColorScheme.dark(
+            primary: tokens.action,
+            onPrimary: tokens.onAction,
+            secondary: tokens.playerAccent,
+            onSecondary: tokens.playerOnAccent,
+            surface: tokens.surface,
+            onSurface: tokens.textPrimary,
+            error: tokens.danger,
+            outline: tokens.border,
+          )
+        : ColorScheme.light(
+            primary: tokens.action,
+            onPrimary: tokens.onAction,
+            secondary: tokens.playerAccent,
+            onSecondary: tokens.playerOnAccent,
+            surface: tokens.surface,
+            onSurface: tokens.textPrimary,
+            error: tokens.danger,
+            outline: tokens.border,
+          );
+
     return base.copyWith(
-      brightness: Brightness.dark,
-      primaryColor: tiffanyBlue,
-      scaffoldBackgroundColor: backgroundDark,
-      colorScheme: const ColorScheme.dark(
-        primary: tiffanyBlue,
-        secondary: tiffanyBlue,
-        surface: surfaceDark,
-        onSurface: Colors.white,
-      ),
-      textTheme: _buildTextTheme(base.textTheme, Colors.white),
-      appBarTheme: const AppBarTheme(
+      brightness: isDark ? Brightness.dark : Brightness.light,
+      primaryColor: tokens.action,
+      scaffoldBackgroundColor: tokens.background,
+      colorScheme: scheme,
+      textTheme: _buildTextTheme(base.textTheme, tokens),
+      dividerColor: tokens.border,
+      focusColor: tokens.action.withValues(alpha: 0.35),
+      appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
+        foregroundColor: tokens.textPrimary,
         elevation: 0,
-        centerTitle: true,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
       ),
+      extensions: [tokens],
     );
   }
 
-  static ThemeData get lightTheme {
-    final base = ThemeData.light();
-    return base.copyWith(
-      brightness: Brightness.light,
-      primaryColor: tiffanyBlue,
-      scaffoldBackgroundColor: backgroundLight,
-      colorScheme: const ColorScheme.light(
-        primary: tiffanyBlue,
-        secondary: tiffanyBlue,
-        surface: surfaceLight,
-        onSurface: textLight,
-      ),
-      textTheme: _buildTextTheme(base.textTheme, textLight),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
-        iconTheme: IconThemeData(color: textLight),
-      ),
-    );
-  }
+  static ThemeData get darkTheme => buildTheme(
+    isDark: true,
+    matchCoverColors: true,
+    coverPalette: CoverPalette.fallback,
+  );
+
+  static ThemeData get lightTheme => buildTheme(
+    isDark: false,
+    matchCoverColors: true,
+    coverPalette: CoverPalette.fallback,
+  );
 }

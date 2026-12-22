@@ -1,25 +1,110 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
-import 'package:injectable/injectable.dart';
 
-@lazySingleton
+import '../../data/datasources/local/auth_storage.dart';
+
+/// Injects Bearer session tokens (preferred) or legacy stream headers on requests
+/// and coordinates single-flight refresh rotation on 401 responses without logging secrets.
 class AuthInterceptor extends Interceptor {
-  // ARL Token/Cookie string. We need a way to retrieve it.
-  // For now, we will assume the token manager provides it.
-  String? _arlToken;
+  final AuthStorage _authStorage;
+  final Dio _refreshDio;
+  Completer<String?>? _refreshInFlight;
 
-  void setArlToken(String token) {
-    _arlToken = token;
+  AuthInterceptor(this._authStorage, this._refreshDio);
+
+  @override
+  Future<void> onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    // Auth bootstrap endpoints do not require an active Bearer token.
+    if (options.path.contains('auth/session') ||
+        options.path.contains('auth/refresh')) {
+      handler.next(options);
+      return;
+    }
+
+    final access = await _authStorage.getAccessToken();
+    if (access != null && access.isNotEmpty) {
+      options.headers['Authorization'] = 'Bearer $access';
+    } else {
+      final legacy = await _authStorage.getToken();
+      if (legacy != null && legacy.isNotEmpty) {
+        options.headers['X-Stream-Auth'] = legacy;
+      }
+    }
+    handler.next(options);
   }
 
   @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    if (_arlToken != null && _arlToken!.isNotEmpty) {
-      if (options.uri.host.contains('API_HOST_FROM_ENV')) {
-        // If connecting to the remote streaming provider, add auth cookie 
-        // to bypass limits or access private data
-        options.headers['Cookie'] = 'arl=$_arlToken'; // standard authentication
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    final status = err.response?.statusCode;
+    final req = err.requestOptions;
+    final alreadyRetried = req.extra['_retried'] == true;
+
+    if (status == 401 &&
+        !alreadyRetried &&
+        !req.path.contains('auth/session') &&
+        !req.path.contains('auth/refresh')) {
+      final newAccess = await _refreshSingleFlight();
+      if (newAccess != null && newAccess.isNotEmpty) {
+        req.extra['_retried'] = true;
+        req.headers['Authorization'] = 'Bearer $newAccess';
+        try {
+          final retried = await _refreshDio.fetch(req);
+          handler.resolve(retried);
+          return;
+        } catch (retryErr) {
+          if (retryErr is DioException) {
+            handler.next(retryErr);
+            return;
+          }
+        }
       }
     }
-    super.onRequest(options, handler);
+    handler.next(err);
+  }
+
+  Future<String?> _refreshSingleFlight() async {
+    if (_refreshInFlight != null) {
+      return _refreshInFlight!.future;
+    }
+    final completer = Completer<String?>();
+    _refreshInFlight = completer;
+
+    try {
+      final refresh = await _authStorage.getRefreshToken();
+      if (refresh == null || refresh.isEmpty) {
+        completer.complete(null);
+        return null;
+      }
+      final resp = await _refreshDio.post<Map<String, dynamic>>(
+        'auth/refresh',
+        data: {'refresh_token': refresh},
+      );
+      final data = resp.data;
+      final newAccess = data?['access_token'] as String?;
+      final newRefresh = data?['refresh_token'] as String?;
+      if (newAccess != null && newRefresh != null) {
+        await _authStorage.saveSession(
+          accessToken: newAccess,
+          refreshToken: newRefresh,
+        );
+        completer.complete(newAccess);
+        return newAccess;
+      }
+      await _authStorage.clearSession();
+      completer.complete(null);
+      return null;
+    } catch (_) {
+      completer.complete(null);
+      return null;
+    } finally {
+      _refreshInFlight = null;
+    }
   }
 }

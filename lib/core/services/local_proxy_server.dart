@@ -5,15 +5,19 @@ import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 
+import '../../domain/entities/app_settings.dart';
+
 class _TrackCredentials {
   final String apiKey;
   final String arl;
+  final String bearerToken;
   final String backendBaseUrl;
   final String quality;
 
   const _TrackCredentials({
     required this.apiKey,
     required this.arl,
+    required this.bearerToken,
     required this.backendBaseUrl,
     required this.quality,
   });
@@ -23,6 +27,9 @@ class LocalProxyServer {
   HttpServer? _server;
   final Map<String, _TrackCredentials> _registry = {};
   final http.Client _httpClient = http.Client();
+  final ValueNotifier<ActualStreamFormat> lastStreamFormat = ValueNotifier(
+    ActualStreamFormat.unknown,
+  );
 
   int get port {
     assert(_server != null, 'LocalProxyServer.start() must be called first.');
@@ -60,12 +67,14 @@ class LocalProxyServer {
     required String trackId,
     required String apiKey,
     required String arl,
+    String bearerToken = '',
     required String backendBaseUrl,
-    String quality = 'FLAC',
+    String quality = 'AUTOMATIC',
   }) {
     _registry[trackId] = _TrackCredentials(
       apiKey: apiKey,
       arl: arl,
+      bearerToken: bearerToken,
       backendBaseUrl: backendBaseUrl,
       quality: quality,
     );
@@ -73,20 +82,24 @@ class LocalProxyServer {
 
   void clearCredentials() {
     _registry.clear();
+    lastStreamFormat.value = ActualStreamFormat.unknown;
   }
 
-  String proxyUrlFor(String trackId) {
+  String proxyUrlFor(String trackId, {String extension = 'wav'}) {
     assert(_server != null, 'Call start() before proxyUrlFor().');
-    return 'http://127.0.0.1:$port/$trackId.flac';
+    return 'http://127.0.0.1:$port/$trackId.$extension';
   }
 
   Future<shelf.Response> _handleRequest(shelf.Request request) async {
     final rawPath = request.url.path;
-    final trackId = rawPath.replaceAll('.flac', '').replaceAll('.mp3', '');
+    final trackId = rawPath
+        .replaceAll('.flac', '')
+        .replaceAll('.mp3', '')
+        .replaceAll('.wav', '');
 
     final creds = _registry[trackId];
     if (creds == null) {
-      debugPrint('[LocalProxy] ⚠️  No credentials for trackId: $trackId');
+      debugPrint('[LocalProxy] No credentials for trackId: $trackId');
       return shelf.Response.notFound('Track not registered: $trackId');
     }
 
@@ -95,15 +108,24 @@ class LocalProxyServer {
         : '${creds.backendBaseUrl}/';
 
     final targetUri = Uri.parse(
-      '${base}stream/$trackId.flac?quality=${creds.quality}',
+      '${base}stream/$trackId?quality=${Uri.encodeQueryComponent(creds.quality)}',
     );
 
+    // Credentials are strictly sent via HTTP headers, never in URL query params.
     final forwardHeaders = <String, String>{
-      'x-api-key': creds.apiKey,
-      'x-stream-auth': creds.arl,
       'Accept': '*/*',
-      'User-Agent': 'MyWave/1.0 (iOS; StreamProxy)',
+      'User-Agent': 'MyWave/1.1 (StreamProxy)',
     };
+    if (creds.bearerToken.isNotEmpty) {
+      forwardHeaders['Authorization'] = 'Bearer ${creds.bearerToken}';
+    } else {
+      if (creds.apiKey.isNotEmpty) {
+        forwardHeaders['x-api-key'] = creds.apiKey;
+      }
+      if (creds.arl.isNotEmpty) {
+        forwardHeaders['x-stream-auth'] = creds.arl;
+      }
+    }
 
     final rangeHeader = request.headers['range'] ?? request.headers['Range'];
     if (rangeHeader != null) {
@@ -120,7 +142,8 @@ class LocalProxyServer {
       final responseHeaders = <String, String>{};
       responseHeaders['Accept-Ranges'] = 'bytes';
 
-      final contentType = streamedResponse.headers['content-type'] ?? 'audio/flac';
+      final contentType =
+          streamedResponse.headers['content-type'] ?? 'audio/wav';
       responseHeaders['Content-Type'] = contentType;
 
       final contentLength = streamedResponse.headers['content-length'];
@@ -132,19 +155,29 @@ class LocalProxyServer {
         responseHeaders['Content-Range'] = contentRange;
       }
 
+      // Capture honest decoded stream format reported by Go API headers.
+      final reportedFormat = streamedResponse.headers['x-audio-format'];
+      final reportedQuality = streamedResponse.headers['x-audio-quality'];
+      if (reportedFormat != null && reportedFormat.isNotEmpty) {
+        lastStreamFormat.value = ActualStreamFormat(
+          label: reportedFormat,
+          qualityCode: reportedQuality ?? creds.quality,
+        );
+      }
+
       return shelf.Response(
         streamedResponse.statusCode,
         body: streamedResponse.stream,
         headers: responseHeaders,
       );
     } on http.ClientException catch (e) {
-      debugPrint('[LocalProxy] ❌ HTTP error forwarding $trackId: $e');
+      debugPrint('[LocalProxy] HTTP error forwarding $trackId: $e');
       return shelf.Response.internalServerError(
-        body: 'Upstream request failed: $e',
+        body: 'Upstream request failed',
       );
     } catch (e) {
-      debugPrint('[LocalProxy] ❌ Unexpected error for $trackId: $e');
-      return shelf.Response.internalServerError(body: 'Proxy error: $e');
+      debugPrint('[LocalProxy] Unexpected error for $trackId: $e');
+      return shelf.Response.internalServerError(body: 'Proxy error');
     }
   }
 
@@ -156,7 +189,7 @@ class LocalProxyServer {
           '${request.headers.containsKey("range") ? " [Range: ${request.headers["range"]}]" : ""}',
         );
         final response = await inner(request);
-        debugPrint('[LocalProxy] → ${response.statusCode}');
+        debugPrint('[LocalProxy] -> ${response.statusCode}');
         return response;
       };
     };

@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:injectable/injectable.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:rxdart/rxdart.dart';
 
+import '../../../core/network/network_module.dart';
 import '../../../core/services/local_proxy_server.dart';
+import '../../../domain/entities/app_settings.dart';
 import '../../../domain/entities/playback_context.dart';
 import '../../../domain/entities/track.dart';
 import '../../../domain/repositories/audio_player_repository.dart' as domain;
@@ -18,12 +22,18 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
 
   List<Track> _currentQueue = [];
   int _currentIndex = -1;
+  AudioQualityPreference _quality = AudioQualityPreference.automatic;
+  int _qualityChangeSeq = 0;
 
   final BehaviorSubject<Track?> _currentTrackSubject =
       BehaviorSubject.seeded(null);
+  final BehaviorSubject<ActualStreamFormat> _actualFormatSubject =
+      BehaviorSubject.seeded(ActualStreamFormat.unknown);
 
   AudioPlayerServiceImpl(this._authStorage, this._proxyServer)
       : _player = ja.AudioPlayer() {
+    _proxyServer.lastStreamFormat.addListener(_onProxyFormatUpdated);
+
     _player.playbackEventStream.listen(
       (event) {
         debugPrint(
@@ -39,9 +49,26 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
     _player.currentIndexStream.listen((index) {
       if (index != null && index >= 0 && index < _currentQueue.length) {
         _currentIndex = index;
-        _currentTrackSubject.add(_currentQueue[index]);
+        final tr = _currentQueue[index];
+        _currentTrackSubject.add(tr);
+        if (tr.isDownloaded && tr.localPath != null) {
+          final ext = tr.localPath!.split('.').last.toUpperCase();
+          _actualFormatSubject.add(
+            ActualStreamFormat(
+              label: 'Downloaded · $ext',
+              qualityCode: ext,
+              isLocalFile: true,
+            ),
+          );
+        }
       }
     });
+  }
+
+  void _onProxyFormatUpdated() {
+    final current = _currentTrackSubject.value;
+    if (current != null && current.isDownloaded) return;
+    _actualFormatSubject.add(_proxyServer.lastStreamFormat.value);
   }
 
   @override
@@ -60,10 +87,23 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
   Stream<Duration?> get durationStream => _player.durationStream;
 
   @override
+  Stream<double> get volumeStream => _player.volumeStream;
+
+  @override
+  Stream<ActualStreamFormat> get actualFormatStream =>
+      _actualFormatSubject.stream;
+
+  @override
   Track? get currentTrack => _currentTrackSubject.value;
 
   @override
   List<Track> get currentQueue => List.unmodifiable(_currentQueue);
+
+  @override
+  double get volume => _player.volume;
+
+  @override
+  ActualStreamFormat get actualFormat => _actualFormatSubject.value;
 
   @override
   Future<void> playTrack(
@@ -71,7 +111,7 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
     PlaybackContext? context,
     List<Track>? initialQueue,
   }) async {
-    _currentQueue = initialQueue ?? [track];
+    _currentQueue = List<Track>.from(initialQueue ?? [track]);
     final initialIndex = _currentQueue.indexWhere((t) => t.id == track.id);
     _currentIndex = initialIndex >= 0 ? initialIndex : 0;
 
@@ -79,8 +119,7 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
       _currentTrackSubject.add(_currentQueue[_currentIndex]);
     }
 
-    final arl = await _authStorage.getToken() ?? '';
-    final sources = _currentQueue.map((t) => _createAudioSource(t, arl)).toList();
+    final sources = await _buildSources(_currentQueue);
 
     try {
       await _player.setAudioSources(
@@ -96,13 +135,12 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
 
   @override
   Future<void> addTracksToQueue(List<Track> tracks) async {
-    final arl = await _authStorage.getToken() ?? '';
     _currentQueue.addAll(tracks);
-    final allSources = _currentQueue.map((t) => _createAudioSource(t, arl)).toList();
+    final allSources = await _buildSources(_currentQueue);
     try {
       await _player.setAudioSources(
         allSources,
-        initialIndex: _currentIndex,
+        initialIndex: _currentIndex >= 0 ? _currentIndex : 0,
         initialPosition: _player.position,
       );
     } catch (e) {
@@ -143,7 +181,65 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
     }
   }
 
-  ja.AudioSource _createAudioSource(Track track, String userArl) {
+  @override
+  Future<void> setVolume(double volume) async {
+    await _player.setVolume(volume.clamp(0.0, 1.0));
+  }
+
+  @override
+  Future<void> setQualityPreference(AudioQualityPreference quality) async {
+    _quality = quality;
+    final active = currentTrack;
+    if (active == null || active.isDownloaded || _currentQueue.isEmpty) {
+      // Downloaded files always play in their real local format without re-downloading.
+      return;
+    }
+
+    final seq = ++_qualityChangeSeq;
+    final savedPos = _player.position;
+    final wasPlaying = _player.playing;
+    final savedIndex = _currentIndex.clamp(0, _currentQueue.length - 1);
+
+    final sources = await _buildSources(_currentQueue);
+    if (seq != _qualityChangeSeq) return; // Superseded by a newer selection
+
+    try {
+      await _player.setAudioSources(
+        sources,
+        initialIndex: savedIndex,
+        initialPosition: savedPos,
+      );
+      if (wasPlaying) {
+        await _player.play();
+      }
+    } catch (e) {
+      debugPrint('[AudioPlayer] Quality switch error: $e');
+    }
+  }
+
+  @override
+  Future<void> stopAndClear() async {
+    await _player.stop();
+    _currentQueue = [];
+    _currentIndex = -1;
+    _proxyServer.clearCredentials();
+    _currentTrackSubject.add(null);
+    _actualFormatSubject.add(ActualStreamFormat.unknown);
+  }
+
+  Future<List<ja.AudioSource>> _buildSources(List<Track> tracks) async {
+    final bearer = await _authStorage.getAccessToken() ?? '';
+    final legacy = await _authStorage.getToken() ?? '';
+    return tracks
+        .map((t) => _createAudioSource(t, bearerToken: bearer, legacyToken: legacy))
+        .toList();
+  }
+
+  ja.AudioSource _createAudioSource(
+    Track track, {
+    required String bearerToken,
+    required String legacyToken,
+  }) {
     if (track.isDownloaded && track.localPath != null) {
       return ja.AudioSource.file(track.localPath!);
     }
@@ -152,33 +248,19 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
       return ja.AudioSource.uri(Uri.parse(track.streamUrl!));
     }
 
-    final backendBaseUrl = _resolveBackendBaseUrl();
+    final backendBaseUrl = NetworkModule.resolveApiBaseUrl();
     final apiKey = dotenv.isInitialized ? (dotenv.env['API_KEY'] ?? '') : '';
-    final envArl =
-        dotenv.isInitialized ? (dotenv.env['PROVIDER_ARL'] ?? '') : '';
-    final arl = userArl.isNotEmpty ? userArl : envArl;
 
     _proxyServer.registerTrack(
       trackId: track.id,
       apiKey: apiKey,
-      arl: arl,
+      arl: legacyToken,
+      bearerToken: bearerToken,
       backendBaseUrl: backendBaseUrl,
+      quality: _quality.streamQuery,
     );
 
     final proxyUrl = _proxyServer.proxyUrlFor(track.id);
-    debugPrint('[AudioPlayer] Proxy URL for ${track.id}: $proxyUrl');
-
     return ja.AudioSource.uri(Uri.parse(proxyUrl));
-  }
-
-  String _resolveBackendBaseUrl() {
-    const compileUrl = String.fromEnvironment(
-      'API_URL',
-      defaultValue: 'http://localhost:8000/api/v1',
-    );
-    final envUrl = dotenv.isInitialized ? dotenv.env['API_URL'] : null;
-    var url = (envUrl != null && envUrl.isNotEmpty) ? envUrl : compileUrl;
-    if (url.endsWith('/')) url = url.substring(0, url.length - 1);
-    return url;
   }
 }

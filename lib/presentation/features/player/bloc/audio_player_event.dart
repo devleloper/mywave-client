@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../../domain/entities/app_settings.dart';
 import '../../../../domain/entities/playback_context.dart';
 import '../../../../domain/entities/track.dart';
 
@@ -46,6 +47,24 @@ class ToggleShuffleEvent extends AudioPlayerEvent {}
 
 class ToggleRepeatEvent extends AudioPlayerEvent {}
 
+class SetVolumeEvent extends AudioPlayerEvent {
+  final double volume;
+  const SetVolumeEvent(this.volume);
+
+  @override
+  List<Object> get props => [volume];
+}
+
+class SetQualityPreferenceEvent extends AudioPlayerEvent {
+  final AudioQualityPreference quality;
+  const SetQualityPreferenceEvent(this.quality);
+
+  @override
+  List<Object> get props => [quality];
+}
+
+class StopSessionEvent extends AudioPlayerEvent {}
+
 class TrackChangedInternalEvent extends AudioPlayerEvent {
   final Track? track;
   const TrackChangedInternalEvent(this.track);
@@ -66,4 +85,12 @@ class DurationChangedInternalEvent extends AudioPlayerEvent {
   const DurationChangedInternalEvent(this.duration);
 }
 
-class ToggleDebugSimulationEvent extends AudioPlayerEvent {}
+class VolumeChangedInternalEvent extends AudioPlayerEvent {
+  final double volume;
+  const VolumeChangedInternalEvent(this.volume);
+}
+
+class ActualFormatChangedInternalEvent extends AudioPlayerEvent {
+  final ActualStreamFormat format;
+  const ActualFormatChangedInternalEvent(this.format);
+}
