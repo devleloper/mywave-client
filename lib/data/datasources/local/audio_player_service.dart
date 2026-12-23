@@ -260,7 +260,10 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
       quality: _quality.streamQuery,
     );
 
-    final proxyUrl = _proxyServer.proxyUrlFor(track.id);
+    final ext = (track.previewUrl != null || !track.id.startsWith('trk_'))
+        ? 'mp3'
+        : 'wav';
+    final proxyUrl = _proxyServer.proxyUrlFor(track.id, extension: ext);
     return ja.AudioSource.uri(Uri.parse(proxyUrl));
   }
 }
