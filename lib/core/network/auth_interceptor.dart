@@ -20,7 +20,8 @@ class AuthInterceptor extends Interceptor {
   ) async {
     // Auth bootstrap endpoints do not require an active Bearer token.
     if (options.path.contains('auth/session') ||
-        options.path.contains('auth/refresh')) {
+        options.path.contains('auth/refresh') ||
+        options.path.contains('auth/telegram/')) {
       handler.next(options);
       return;
     }
@@ -49,7 +50,8 @@ class AuthInterceptor extends Interceptor {
     if (status == 401 &&
         !alreadyRetried &&
         !req.path.contains('auth/session') &&
-        !req.path.contains('auth/refresh')) {
+        !req.path.contains('auth/refresh') &&
+        !req.path.contains('auth/telegram/')) {
       final newAccess = await _refreshSingleFlight();
       if (newAccess != null && newAccess.isNotEmpty) {
         req.extra['_retried'] = true;

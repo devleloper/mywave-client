@@ -13,6 +13,13 @@ abstract class AuthStorage {
   });
   Future<String?> getAccessToken();
   Future<String?> getRefreshToken();
+  Future<void> savePendingPkce({
+    required String state,
+    required String verifier,
+  });
+  Future<String?> consumePendingPkceVerifier(String state);
+  Future<void> saveProviderArl(String arl);
+  Future<String?> getProviderArl();
   Future<void> clearSession();
 }
 
@@ -20,9 +27,13 @@ abstract class AuthStorage {
 class AuthStorageImpl implements AuthStorage {
   final FlutterSecureStorage _storage;
   final Map<String, String> _memoryFallback = <String, String>{};
+  final Set<String> _loadedKeys = <String>{};
   static const String _tokenKey = 'auth_token';
   static const String _accessTokenKey = 'mywave_access_token';
   static const String _refreshTokenKey = 'mywave_refresh_token';
+  static const String _providerArlKey = 'mywave_provider_arl';
+  static const String _pkceStateKey = 'mywave_pkce_state';
+  static const String _pkceVerifierKey = 'mywave_pkce_verifier';
 
   AuthStorageImpl()
       : _storage = const FlutterSecureStorage(
@@ -33,6 +44,7 @@ class AuthStorageImpl implements AuthStorage {
 
   Future<void> _write(String key, String value) async {
     _memoryFallback[key] = value;
+    _loadedKeys.add(key);
     try {
       await _storage.write(key: key, value: value);
     } on PlatformException {
@@ -43,8 +55,14 @@ class AuthStorageImpl implements AuthStorage {
   }
 
   Future<String?> _read(String key) async {
+    // Fast path: serve hot credentials from volatile RAM without repeating
+    // platform Keychain/Keystore IPC on every HTTP request.
+    if (_loadedKeys.contains(key)) {
+      return _memoryFallback[key];
+    }
     try {
       final value = await _storage.read(key: key);
+      _loadedKeys.add(key);
       if (value != null && value.isNotEmpty) {
         _memoryFallback[key] = value;
         return value;
@@ -57,6 +75,7 @@ class AuthStorageImpl implements AuthStorage {
 
   Future<void> _delete(String key) async {
     _memoryFallback.remove(key);
+    _loadedKeys.add(key);
     try {
       await _storage.delete(key: key);
     } on PlatformException {
@@ -94,9 +113,37 @@ class AuthStorageImpl implements AuthStorage {
   Future<String?> getRefreshToken() => _read(_refreshTokenKey);
 
   @override
+  Future<void> savePendingPkce({
+    required String state,
+    required String verifier,
+  }) async {
+    await _write(_pkceStateKey, state);
+    await _write(_pkceVerifierKey, verifier);
+  }
+
+  @override
+  Future<String?> consumePendingPkceVerifier(String state) async {
+    final savedState = await _read(_pkceStateKey);
+    final savedVerifier = await _read(_pkceVerifierKey);
+    await _delete(_pkceStateKey);
+    await _delete(_pkceVerifierKey);
+    if (savedState == null || savedState != state) return null;
+    return savedVerifier;
+  }
+
+  @override
+  Future<void> saveProviderArl(String arl) => _write(_providerArlKey, arl);
+
+  @override
+  Future<String?> getProviderArl() => _read(_providerArlKey);
+
+  @override
   Future<void> clearSession() async {
     await _delete(_accessTokenKey);
     await _delete(_refreshTokenKey);
+    await _delete(_providerArlKey);
+    await _delete(_pkceStateKey);
+    await _delete(_pkceVerifierKey);
     await _delete(_tokenKey);
   }
 }

@@ -73,9 +73,26 @@ class AppSettingsCubit extends Cubit<AppSettingsState> {
   Future<void> syncFromRemote() async {
     final client = _sessionClient;
     if (client == null) return;
+    final profile = await client.fetchProfile();
     final remotePrefs = await client.fetchRemotePreferences();
     final remoteFavs = await client.fetchRemoteFavoriteIds();
+    final remoteArtists = await client.fetchFollowedArtistIds();
+    final remoteAlbums = await client.fetchSavedAlbumIds();
     var next = state.settings;
+    if (profile != null) {
+      next = next.copyWith(
+        userId: profile.userId,
+        telegramId: profile.telegramId,
+        username: profile.username,
+        avatarUrl: profile.avatarUrl,
+        authProvider: profile.authProvider,
+        userDisplayName: profile.displayName,
+        userTier: profile.tier,
+        memberSinceIso: profile.createdAtIso,
+        personalizationEnabled: profile.personalizationEnabled,
+        onboardingCompleted: profile.onboardingCompleted,
+      );
+    }
     if (remotePrefs != null) {
       next = next.copyWith(
         isDarkMode: remotePrefs['dark_mode'] as bool? ?? next.isDarkMode,
@@ -94,7 +111,35 @@ class AppSettingsCubit extends Cubit<AppSettingsState> {
         favoriteTrackIds: {...next.favoriteTrackIds, ...remoteFavs},
       );
     }
+    if (remoteArtists != null) {
+      next = next.copyWith(
+        followedArtistIds: {...next.followedArtistIds, ...remoteArtists},
+      );
+    }
+    if (remoteAlbums != null) {
+      next = next.copyWith(
+        savedAlbumIds: {...next.savedAlbumIds, ...remoteAlbums},
+      );
+    }
     await _persist(next, pushRemote: false);
+  }
+
+  Future<void> applySessionProfile(SessionResult session) async {
+    await _persist(
+      state.settings.copyWith(
+        userId: session.userId,
+        telegramId: session.telegramId,
+        username: session.username,
+        avatarUrl: session.avatarUrl,
+        authProvider: session.authProvider,
+        userDisplayName: session.displayName,
+        userTier: session.tier,
+        memberSinceIso: session.createdAtIso,
+        personalizationEnabled: session.personalizationEnabled,
+        onboardingCompleted: session.onboardingCompleted,
+      ),
+      pushRemote: false,
+    );
   }
 
   Future<void> setUserIdentity({
@@ -106,6 +151,59 @@ class AppSettingsCubit extends Cubit<AppSettingsState> {
       pushRemote: false,
     );
   }
+
+  Future<void> setPersonalizationEnabled(bool enabled) async {
+    await _persist(
+      state.settings.copyWith(personalizationEnabled: enabled),
+      pushRemote: false,
+    );
+    unawaited(
+      _sessionClient?.updateProfile(personalizationEnabled: enabled),
+    );
+  }
+
+  Future<void> markOnboardingCompleted() async {
+    await _persist(
+      state.settings.copyWith(onboardingCompleted: true),
+      pushRemote: false,
+    );
+  }
+
+  Future<void> toggleFollowArtist(String artistId) async {
+    final current = Set<String>.from(state.settings.followedArtistIds);
+    final nowFollowed = !current.contains(artistId);
+    if (nowFollowed) {
+      current.add(artistId);
+    } else {
+      current.remove(artistId);
+    }
+    await _persist(
+      state.settings.copyWith(followedArtistIds: current),
+      pushRemote: false,
+    );
+    unawaited(_sessionClient?.setFollowArtist(artistId, nowFollowed));
+  }
+
+  bool isFollowingArtist(String artistId) =>
+      state.settings.followedArtistIds.contains(artistId);
+
+  Future<void> toggleSavedAlbum(String albumId) async {
+    final current = Set<String>.from(state.settings.savedAlbumIds);
+    final nowSaved = !current.contains(albumId);
+    if (nowSaved) {
+      current.add(albumId);
+    } else {
+      current.remove(albumId);
+    }
+    await _persist(
+      state.settings.copyWith(savedAlbumIds: current),
+      pushRemote: false,
+    );
+    unawaited(_sessionClient?.setSavedAlbum(albumId, nowSaved));
+  }
+
+  bool isSavedAlbum(String albumId) =>
+      state.settings.savedAlbumIds.contains(albumId);
 
   Future<void> setDarkMode(bool enabled) async {
     await _persist(state.settings.copyWith(isDarkMode: enabled));

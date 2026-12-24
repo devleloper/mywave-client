@@ -1,35 +1,114 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/di/injection.dart';
+import '../../../../core/services/player_navigation_coordinator.dart';
+import '../../../../core/theme/mywave_design_tokens.dart';
 import '../../../../core/theme/mywave_tokens.dart';
+import '../../../../data/datasources/remote/auth_api_client.dart';
 import '../../../core/bloc/app_settings_cubit.dart';
 import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_components.dart';
 import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
 import '../../player/bloc/audio_player_state.dart';
-import '../../player/view/audio_player_screen.dart';
 import 'player_style_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   void _openPlayerStyle(BuildContext context) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerStyleScreen(
-          onStyleApplied: () {
-            Navigator.of(context, rootNavigator: true).push(
-              PageRouteBuilder(
-                opaque: false,
-                transitionDuration: const Duration(milliseconds: 360),
-                reverseTransitionDuration: const Duration(milliseconds: 280),
-                pageBuilder: (_, anim, _) =>
-                    AudioPlayerScreen(routeAnimation: anim),
-              ),
-            );
-          },
-        ),
-      ),
+    PlayerNavigationCoordinator.openStylePicker(
+      context,
+      reopenPlayerOnApply: true,
+    );
+  }
+
+  Future<void> _openSessionsModal(BuildContext context) async {
+    await showMyWaveAdaptiveModal<void>(
+      context: context,
+      desktopMaxWidth: 460,
+      builder: (_) => const _ActiveSessionsModal(),
+    );
+  }
+
+  Future<void> _openTasteOnboardingModal(BuildContext context) async {
+    await showMyWaveAdaptiveModal<void>(
+      context: context,
+      desktopMaxWidth: 480,
+      builder: (_) => const _TastePreferencesModal(),
+    );
+  }
+
+  Future<void> _confirmResetTaste(BuildContext context) async {
+    await showMyWaveAdaptiveModal<void>(
+      context: context,
+      desktopMaxWidth: 400,
+      builder: (ctx) {
+        final mw = ctx.mw;
+        return Container(
+          decoration: BoxDecoration(
+            color: mw.surface,
+            borderRadius: MyWaveRadius.allXl,
+            border: Border.all(color: mw.glassBorder),
+          ),
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 24),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Reset Taste Profile',
+                  style: Theme.of(ctx).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'This clears your recommendation listening history and feedback so MyWave learns your taste fresh. Favorites and playlists remain untouched.',
+                  style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                    color: mw.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MyWaveActionButton(
+                        label: 'Cancel',
+                        variant: MyWaveButtonVariant.secondary,
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: MyWaveActionButton(
+                        label: 'Reset',
+                        variant: MyWaveButtonVariant.danger,
+                        onPressed: () async {
+                          Navigator.of(ctx).pop();
+                          if (getIt.isRegistered<MyWaveSessionClient>()) {
+                            await getIt<MyWaveSessionClient>()
+                                .resetTasteProfile();
+                          }
+                          if (context.mounted) {
+                            MyWaveToast.show(
+                              context,
+                              'Music taste profile reset',
+                              icon: Icons.refresh_rounded,
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -38,7 +117,7 @@ class ProfileScreen extends StatelessWidget {
     final mw = context.mw;
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 900;
-    final hPad = width >= 1160 ? 44.0 : (width <= 370 ? 16.0 : 20.0);
+    final hPad = MyWaveBreakpoints.horizontalPadding(width);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -47,16 +126,24 @@ class ProfileScreen extends StatelessWidget {
         child: BlocBuilder<AppSettingsCubit, AppSettingsState>(
           builder: (context, settingsState) {
             return BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+              buildWhen: (prev, curr) =>
+                  prev.currentTrack?.id != curr.currentTrack?.id ||
+                  prev.actualFormat.label != curr.actualFormat.label,
               builder: (context, playerState) {
                 final settings = settingsState.settings;
-                final currentCoverUrl = playerState.currentTrack?.album?.coverUrl;
+                final currentCoverUrl =
+                    playerState.currentTrack?.album?.coverUrl;
                 final qualitySubtitle = playerState.currentTrack != null
                     ? playerState.actualFormat.label
                     : settings.qualityPreference.subtitle;
 
                 final accountCard = _AccountHeroCard(
                   displayName: settings.userDisplayName,
+                  username: settings.username,
+                  userId: settings.userId,
+                  avatarUrl: settings.avatarUrl,
                   tier: settings.userTier,
+                  memberSinceIso: settings.memberSinceIso,
                   isSquare: isDesktop,
                 );
 
@@ -64,10 +151,11 @@ class ProfileScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Player style preview card
-                    InkWell(
+                    MyWavePressable(
                       key: const Key('profile_player_style_card'),
                       onTap: () => _openPlayerStyle(context),
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: MyWaveRadius.allLg,
+                      pressScale: 0.985,
                       child: MyWaveGlassCard(
                         padding: const EdgeInsets.all(12),
                         child: Row(
@@ -87,9 +175,7 @@ class ProfileScreen extends StatelessWidget {
                                 children: [
                                   Text(
                                     'Player style',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
+                                    style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(color: mw.textSecondary),
                                   ),
                                   const SizedBox(height: 3),
@@ -113,7 +199,7 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
 
-                    // Grouped settings card
+                    // Appearance & Audio card
                     MyWaveGlassCard(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Column(
@@ -152,11 +238,73 @@ class ProfileScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(5),
                             ),
                             title: 'Match cover colors',
-                            subtitle: 'Backgrounds, cards and menus',
+                            subtitle: settings.matchCoverColors
+                                ? 'Adaptive Theme · Backgrounds, cards and menus'
+                                : 'Signature Breeze Theme active',
                             value: settings.matchCoverColors,
                             onToggle: () => context
                                 .read<AppSettingsCubit>()
                                 .toggleMatchCoverColors(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Personalization, Sessions & Privacy card
+                    MyWaveGlassCard(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children: [
+                          _SettingsToggleRow(
+                            key: const Key('profile_personalization_row'),
+                            leading: Icon(
+                              Icons.auto_awesome_rounded,
+                              color: mw.textSecondary,
+                              size: 21,
+                            ),
+                            title: 'Personalized recommendations',
+                            subtitle: 'Adapt My Wave & mixes to your listening',
+                            value: settings.personalizationEnabled,
+                            onToggle: () => context
+                                .read<AppSettingsCubit>()
+                                .setPersonalizationEnabled(
+                                  !settings.personalizationEnabled,
+                                ),
+                          ),
+                          _RowDivider(color: mw.border.withValues(alpha: 0.4)),
+                          _SettingsNavRow(
+                            key: const Key('profile_taste_prefs_row'),
+                            leading: Icon(
+                              Icons.tune_rounded,
+                              color: mw.textSecondary,
+                              size: 21,
+                            ),
+                            title: 'Music preferences',
+                            trailingText: 'Genres & seeds',
+                            onTap: () => _openTasteOnboardingModal(context),
+                          ),
+                          _RowDivider(color: mw.border.withValues(alpha: 0.4)),
+                          _SettingsNavRow(
+                            key: const Key('profile_reset_taste_row'),
+                            leading: Icon(
+                              Icons.restart_alt_rounded,
+                              color: mw.textSecondary,
+                              size: 21,
+                            ),
+                            title: 'Reset music taste profile',
+                            onTap: () => _confirmResetTaste(context),
+                          ),
+                          _RowDivider(color: mw.border.withValues(alpha: 0.4)),
+                          _SettingsNavRow(
+                            key: const Key('profile_sessions_row'),
+                            leading: Icon(
+                              Icons.devices_rounded,
+                              color: mw.textSecondary,
+                              size: 21,
+                            ),
+                            title: 'Active sessions',
+                            onTap: () => _openSessionsModal(context),
                           ),
                           _RowDivider(color: mw.border.withValues(alpha: 0.4)),
                           _SettingsNavRow(
@@ -172,29 +320,36 @@ class ProfileScreen extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
 
-                    // Sign Out button
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        key: const Key('profile_sign_out_button'),
-                        onPressed: () => showSignOutModal(context),
-                        style: TextButton.styleFrom(
-                          foregroundColor: mw.danger,
-                          minimumSize: const Size(44, 48),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        icon: Icon(Icons.logout_rounded, color: mw.danger),
-                        label: Text(
-                          'Sign Out',
-                          style: TextStyle(
+                    // Sign Out & Delete Account actions
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      children: [
+                        MyWaveActionButton(
+                          key: const Key('profile_sign_out_button'),
+                          label: 'Sign Out',
+                          variant: MyWaveButtonVariant.secondary,
+                          leading: Icon(
+                            Icons.logout_rounded,
                             color: mw.danger,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                            size: 18,
                           ),
+                          onPressed: () => showSignOutModal(context),
                         ),
-                      ),
+                        MyWaveActionButton(
+                          key: const Key('profile_delete_account_button'),
+                          label: 'Delete Account',
+                          variant: MyWaveButtonVariant.ghost,
+                          leading: Icon(
+                            Icons.delete_forever_outlined,
+                            color: mw.danger,
+                            size: 18,
+                          ),
+                          onPressed: () => showDeleteAccountModal(context),
+                        ),
+                      ],
                     ),
                   ],
                 );
@@ -244,24 +399,121 @@ class ProfileScreen extends StatelessWidget {
 
 class _AccountHeroCard extends StatelessWidget {
   final String displayName;
+  final String username;
+  final String userId;
+  final String avatarUrl;
   final String tier;
+  final String memberSinceIso;
   final bool isSquare;
 
   const _AccountHeroCard({
     required this.displayName,
+    required this.username,
+    required this.userId,
+    required this.avatarUrl,
     required this.tier,
+    required this.memberSinceIso,
     required this.isSquare,
   });
+
+  String _formatMemberSince() {
+    if (memberSinceIso.isEmpty) return '';
+    final dt = DateTime.tryParse(memberSinceIso);
+    if (dt == null) return '';
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return 'Member since ${months[dt.month - 1]} ${dt.year}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final mw = context.mw;
     final tintActive = mw.matchCoverColors && !mw.coverPalette.isFallback;
-    final topCol = tintActive ? mw.playerLight : const Color(0xFF0A6674);
-    final botCol = tintActive ? mw.playerDeepTone : const Color(0xFF092330);
+    final topCol = tintActive ? mw.playerLight : const Color(0xFF0A4D68);
+    final botCol = tintActive ? mw.playerDeepTone : const Color(0xFF071B2C);
+    final initials = displayName.trim().isNotEmpty
+        ? displayName.trim()[0].toUpperCase()
+        : 'M';
+    final since = _formatMemberSince();
+
+    final avatar = Container(
+      width: isSquare ? 88 : 62,
+      height: isSquare ? 88 : 62,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.35),
+          width: 2,
+        ),
+        color: Colors.black.withValues(alpha: 0.28),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: avatarUrl.isNotEmpty
+          ? MyWaveCoverArtwork(
+              url: avatarUrl,
+              width: isSquare ? 88 : 62,
+              height: isSquare ? 88 : 62,
+              circular: true,
+            )
+          : Center(
+              child: Text(
+                initials,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isSquare ? 32 : 24,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+    );
+
+    final meta = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment:
+          isSquare ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      children: [
+        Text(
+          displayName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          username.isNotEmpty ? '@$username · $tier' : tier,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.80),
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        if (userId.isNotEmpty || since.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            [if (since.isNotEmpty) since, if (userId.isNotEmpty) userId]
+                .join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.56),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ],
+    );
 
     return Container(
-      height: isSquare ? 280 : 134,
+      constraints: BoxConstraints(minHeight: isSquare ? 260 : 124),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
         gradient: LinearGradient(
@@ -271,98 +523,307 @@ class _AccountHeroCard extends StatelessWidget {
         ),
         border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          // Soft sun/moon halo behind mascot
-          Positioned(
-            right: isSquare ? 55 : 22,
-            top: isSquare ? 22 : 10,
-            child: Container(
-              width: isSquare ? 190 : 112,
-              height: isSquare ? 190 : 112,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.28),
-              ),
+      padding: const EdgeInsets.all(20),
+      child: isSquare
+          ? Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                avatar,
+                const SizedBox(height: 16),
+                meta,
+              ],
+            )
+          : Row(
+              children: [
+                avatar,
+                const SizedBox(width: 16),
+                Expanded(child: meta),
+              ],
             ),
-          ),
-          // Mascot image
-          Positioned(
-            right: isSquare ? 78 : 30,
-            top: isSquare ? 36 : 16,
-            child: Image.asset(
-              'assets/brand/mascot_original.png',
-              width: isSquare ? 150 : 94,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Icon(
-                Icons.surfing_rounded,
-                color: Colors.white,
-                size: 64,
-              ),
+    );
+  }
+}
+
+class _ActiveSessionsModal extends StatefulWidget {
+  const _ActiveSessionsModal();
+
+  @override
+  State<_ActiveSessionsModal> createState() => _ActiveSessionsModalState();
+}
+
+class _ActiveSessionsModalState extends State<_ActiveSessionsModal> {
+  List<ActiveDeviceSession>? _sessions;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!getIt.isRegistered<MyWaveSessionClient>()) {
+      if (mounted) setState(() => _sessions = const []);
+      return;
+    }
+    final list = await getIt<MyWaveSessionClient>().listActiveSessions();
+    if (mounted) setState(() => _sessions = list);
+  }
+
+  Future<void> _revoke(ActiveDeviceSession sess) async {
+    if (!getIt.isRegistered<MyWaveSessionClient>()) return;
+    final ok = await getIt<MyWaveSessionClient>().revokeSession(sess.id);
+    if (ok && mounted) {
+      MyWaveToast.show(context, 'Session revoked');
+      await _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mw = context.mw;
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 480),
+      decoration: BoxDecoration(
+        color: mw.surface,
+        borderRadius: MyWaveRadius.allXl,
+        border: Border.all(color: mw.glassBorder),
+      ),
+      padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Active Sessions',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                ),
+                MyWaveCircleIconButton(
+                  icon: Icons.close_rounded,
+                  iconSize: 20,
+                  semanticLabel: 'Close',
+                  backgroundColor: mw.nestedSurface,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ],
             ),
-          ),
-          // Text contrast gradient
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: isSquare
-                      ? Alignment.topCenter
-                      : Alignment.centerLeft,
-                  end: isSquare
-                      ? Alignment.bottomCenter
-                      : Alignment.centerRight,
-                  stops: const [0.0, 0.6, 1.0],
-                  colors: isSquare
-                      ? [
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.18),
-                          Colors.black.withValues(alpha: 0.72),
-                        ]
-                      : [
-                          Colors.black.withValues(alpha: 0.65),
-                          Colors.black.withValues(alpha: 0.25),
-                          Colors.transparent,
+            const SizedBox(height: 14),
+            if (_sessions == null)
+              const Padding(
+                padding: EdgeInsets.all(28),
+                child: Center(child: MyWaveLoader()),
+              )
+            else if (_sessions!.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Text(
+                  'No active remote sessions found.',
+                  style: TextStyle(color: mw.textSecondary),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _sessions!.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final s = _sessions![idx];
+                    return MyWaveGlassCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            s.platform.contains('ios') ||
+                                    s.platform.contains('android')
+                                ? Icons.smartphone_rounded
+                                : Icons.laptop_mac_rounded,
+                            color: s.current ? mw.action : mw.textSecondary,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.deviceName,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                Text(
+                                  s.current
+                                      ? 'Current device · ${s.platform}'
+                                      : s.platform,
+                                  style: TextStyle(
+                                    color: s.current
+                                        ? mw.action
+                                        : mw.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!s.current)
+                            MyWaveActionButton(
+                              label: 'Revoke',
+                              variant: MyWaveButtonVariant.ghost,
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              onPressed: () => _revoke(s),
+                            ),
                         ],
+                      ),
+                    );
+                  },
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TastePreferencesModal extends StatefulWidget {
+  const _TastePreferencesModal();
+
+  @override
+  State<_TastePreferencesModal> createState() => _TastePreferencesModalState();
+}
+
+class _TastePreferencesModalState extends State<_TastePreferencesModal> {
+  static const _genres = [
+    'Electronic', 'Indie', 'Pop', 'Hip-Hop', 'Ambient',
+    'R&B', 'Rock', 'Jazz', 'Synthwave', 'Alternative',
+    'Classical', 'Lo-Fi',
+  ];
+  final Set<String> _selected = {};
+  bool _saving = false;
+
+  Future<void> _save({bool skipped = false}) async {
+    setState(() => _saving = true);
+    if (getIt.isRegistered<MyWaveSessionClient>()) {
+      await getIt<MyWaveSessionClient>().submitTasteOnboarding(
+        genres: skipped ? const [] : _selected.toList(),
+        skipped: skipped,
+      );
+    }
+    if (mounted) {
+      await context.read<AppSettingsCubit>().markOnboardingCompleted();
+      if (mounted) {
+        Navigator.of(context).pop();
+        MyWaveToast.show(
+          context,
+          skipped
+              ? 'You can tune preferences anytime'
+              : 'Your My Wave taste profile has been updated',
+          icon: Icons.auto_awesome_rounded,
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mw = context.mw;
+    return Container(
+      decoration: BoxDecoration(
+        color: mw.surface,
+        borderRadius: MyWaveRadius.allXl,
+        border: Border.all(color: mw.glassBorder),
+      ),
+      padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Tune Your Wave',
+              style: Theme.of(context).textTheme.headlineMedium,
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Align(
-              alignment: isSquare ? Alignment.bottomCenter : Alignment.centerLeft,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: isSquare
-                    ? CrossAxisAlignment.center
-                    : CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
+            const SizedBox(height: 6),
+            Text(
+              'Pick a few genres you enjoy — optional, and always adaptable.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: mw.textSecondary),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _genres.map((genre) {
+                final picked = _selected.contains(genre);
+                return MyWavePressable(
+                  onTap: () => setState(() {
+                    if (picked) {
+                      _selected.remove(genre);
+                    } else {
+                      _selected.add(genre);
+                    }
+                  }),
+                  borderRadius: MyWaveRadius.allPill,
+                  semanticSelected: picked,
+                  semanticLabel: genre,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: picked ? mw.action : mw.nestedSurface,
+                      borderRadius: MyWaveRadius.allPill,
+                      border: Border.all(
+                        color: picked ? mw.action : mw.glassBorder,
+                      ),
+                    ),
+                    child: Text(
+                      genre,
+                      style: TextStyle(
+                        color: picked ? mw.onAction : mw.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    tier,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
+                );
+              }).toList(),
             ),
-          ),
-        ],
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                Expanded(
+                  child: MyWaveActionButton(
+                    label: 'Skip',
+                    variant: MyWaveButtonVariant.secondary,
+                    onPressed: _saving ? null : () => _save(skipped: true),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: MyWaveActionButton(
+                    label: 'Save',
+                    loading: _saving,
+                    onPressed: _saving ? null : () => _save(),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -385,9 +846,11 @@ class _SettingsNavRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mw = context.mw;
-    return InkWell(
+    return MyWavePressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: MyWaveRadius.allMd,
+      pressScale: 0.99,
+      semanticLabel: title,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
         child: Padding(
@@ -448,9 +911,11 @@ class _SettingsToggleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mw = context.mw;
-    return InkWell(
+    return MyWavePressable(
       onTap: onToggle,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: MyWaveRadius.allMd,
+      pressScale: 0.99,
+      semanticLabel: title,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 58),
         child: Padding(

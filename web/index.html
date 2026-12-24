@@ -1,46 +1,163 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="MyWave — Atmospheric music streaming and personal discovery.">
+  <meta name="theme-color" content="#071119">
 
-  <!-- iOS meta tags & icons -->
+  <!-- iOS / PWA meta tags -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="MyWave">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>MyWave</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Official Telegram Mini Apps SDK (safe no-op outside Telegram) -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script>
+    (function () {
+      function safeTg() {
+        return (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+      }
+
+      function versionAtLeast(minVersion) {
+        var tg = safeTg();
+        if (!tg) return false;
+        if (typeof tg.isVersionAtLeast === 'function') {
+          return !!tg.isVersionAtLeast(minVersion);
+        }
+        return false;
+      }
+
+      window.mywaveTelegram = {
+        isTelegramEnv: function () {
+          var tg = safeTg();
+          return !!(tg && typeof tg.initData === 'string' && tg.initData.length > 0);
+        },
+        getInitData: function () {
+          var tg = safeTg();
+          return (tg && typeof tg.initData === 'string') ? tg.initData : '';
+        },
+        getPlatform: function () {
+          var tg = safeTg();
+          return (tg && tg.platform) ? String(tg.platform) : 'web';
+        },
+        getStartParam: function () {
+          var tg = safeTg();
+          if (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) {
+            return String(tg.initDataUnsafe.start_param);
+          }
+          try {
+            var params = new URLSearchParams(window.location.search);
+            return params.get('tgWebAppStartParam') || '';
+          } catch (_) {
+            return '';
+          }
+        },
+        getColorScheme: function () {
+          var tg = safeTg();
+          return (tg && tg.colorScheme) ? String(tg.colorScheme) : 'dark';
+        },
+        getSafeInsetsJson: function () {
+          var tg = safeTg();
+          var safe = (tg && tg.safeAreaInset) ? tg.safeAreaInset : {};
+          var content = (tg && tg.contentSafeAreaInset) ? tg.contentSafeAreaInset : {};
+          return JSON.stringify({
+            top: (Number(safe.top || 0) + Number(content.top || 0)),
+            bottom: (Number(safe.bottom || 0) + Number(content.bottom || 0)),
+            left: (Number(safe.left || 0) + Number(content.left || 0)),
+            right: (Number(safe.right || 0) + Number(content.right || 0))
+          });
+        },
+        readyAndExpand: function () {
+          var tg = safeTg();
+          if (!tg) return false;
+          try { if (typeof tg.ready === 'function') tg.ready(); } catch (_) {}
+          try { if (typeof tg.expand === 'function') tg.expand(); } catch (_) {}
+          try {
+            if (versionAtLeast('7.7') && typeof tg.disableVerticalSwipes === 'function') {
+              tg.disableVerticalSwipes();
+            }
+          } catch (_) {}
+          try {
+            if (versionAtLeast('8.0') && typeof tg.requestFullscreen === 'function') {
+              // Fullscreen only when supported by the host client.
+              tg.requestFullscreen();
+            }
+          } catch (_) {}
+          try {
+            if (typeof tg.setHeaderColor === 'function') tg.setHeaderColor('#071119');
+            if (typeof tg.setBackgroundColor === 'function') tg.setBackgroundColor('#071119');
+          } catch (_) {}
+          return true;
+        },
+        setBackButtonVisible: function (visible) {
+          var tg = safeTg();
+          if (!tg || !tg.BackButton) return;
+          try {
+            if (visible) tg.BackButton.show();
+            else tg.BackButton.hide();
+          } catch (_) {}
+        },
+        onBackButtonClick: function (callback) {
+          var tg = safeTg();
+          if (!tg || !tg.BackButton || typeof tg.BackButton.onClick !== 'function') return;
+          try { tg.BackButton.onClick(callback); } catch (_) {}
+        },
+        hapticImpact: function (style) {
+          var tg = safeTg();
+          if (!tg || !tg.HapticFeedback || typeof tg.HapticFeedback.impactOccurred !== 'function') return;
+          try { tg.HapticFeedback.impactOccurred(style || 'light'); } catch (_) {}
+        },
+        openExternalUrl: function (targetUrl) {
+          var tg = safeTg();
+          if (tg && typeof tg.openLink === 'function' && window.mywaveTelegram.isTelegramEnv()) {
+            tg.openLink(targetUrl);
+            return;
+          }
+          window.location.assign(targetUrl);
+        },
+        registerLifecycle: function (onActivated, onDeactivated, onViewport) {
+          var tg = safeTg();
+          if (!tg || typeof tg.onEvent !== 'function') return;
+          try {
+            tg.onEvent('activated', function () { if (onActivated) onActivated(); });
+            tg.onEvent('deactivated', function () { if (onDeactivated) onDeactivated(); });
+            tg.onEvent('viewportChanged', function () { if (onViewport) onViewport(); });
+            tg.onEvent('safeAreaChanged', function () { if (onViewport) onViewport(); });
+            tg.onEvent('contentSafeAreaChanged', function () { if (onViewport) onViewport(); });
+          } catch (_) {}
+        }
+      };
+
+      // Immediately signal Telegram Mini App readiness to avoid white flash.
+      if (window.mywaveTelegram.isTelegramEnv()) {
+        window.mywaveTelegram.readyAndExpand();
+      }
+    })();
+  </script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #071119;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

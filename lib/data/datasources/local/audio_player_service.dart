@@ -231,7 +231,13 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
     final bearer = await _authStorage.getAccessToken() ?? '';
     final legacy = await _authStorage.getToken() ?? '';
     return tracks
-        .map((t) => _createAudioSource(t, bearerToken: bearer, legacyToken: legacy))
+        .map(
+          (t) => _createAudioSource(
+            t,
+            bearerToken: bearer,
+            legacyToken: legacy,
+          ),
+        )
         .toList();
   }
 
@@ -240,16 +246,40 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
     required String bearerToken,
     required String legacyToken,
   }) {
-    if (track.isDownloaded && track.localPath != null) {
+    if (!kIsWeb && track.isDownloaded && track.localPath != null) {
       return ja.AudioSource.file(track.localPath!);
     }
 
-    if (track.streamUrl != null) {
+    if (track.streamUrl != null && track.streamUrl!.isNotEmpty) {
       return ja.AudioSource.uri(Uri.parse(track.streamUrl!));
     }
 
+    // Web & Telegram Mini App WebView: play licensed HTTPS audio directly without dart:io loopback proxy.
+    if (kIsWeb) {
+      if (track.previewUrl != null && track.previewUrl!.isNotEmpty) {
+        _actualFormatSubject.add(
+          const ActualStreamFormat(
+            label: 'MP3 · Preview',
+            qualityCode: 'MP3_128',
+          ),
+        );
+        return ja.AudioSource.uri(Uri.parse(track.previewUrl!));
+      }
+      final backendBaseUrl = NetworkModule.resolveApiBaseUrl();
+      return ja.AudioSource.uri(
+        Uri.parse(
+          '${backendBaseUrl}stream/${track.id}.mp3?quality=${_quality.streamQuery}',
+        ),
+        headers: {
+          if (bearerToken.isNotEmpty) 'Authorization': 'Bearer $bearerToken',
+        },
+      );
+    }
+
     final backendBaseUrl = NetworkModule.resolveApiBaseUrl();
-    final apiKey = dotenv.isInitialized ? (dotenv.env['API_KEY'] ?? '') : '';
+    const compileApiKey = String.fromEnvironment('API_KEY', defaultValue: '');
+    final envApiKey = dotenv.isInitialized ? (dotenv.env['API_KEY'] ?? '') : '';
+    final apiKey = envApiKey.isNotEmpty ? envApiKey : compileApiKey;
 
     _proxyServer.registerTrack(
       trackId: track.id,
@@ -260,9 +290,9 @@ class AudioPlayerServiceImpl implements domain.AudioPlayerRepository {
       quality: _quality.streamQuery,
     );
 
-    final ext = (track.previewUrl != null || !track.id.startsWith('trk_'))
-        ? 'mp3'
-        : 'wav';
+    final ext = track.id.startsWith('trk_')
+        ? 'wav'
+        : (_quality == AudioQualityPreference.lossless ? 'flac' : 'mp3');
     final proxyUrl = _proxyServer.proxyUrlFor(track.id, extension: ext);
     return ja.AudioSource.uri(Uri.parse(proxyUrl));
   }

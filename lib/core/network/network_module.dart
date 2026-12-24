@@ -1,7 +1,4 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:injectable/injectable.dart';
 
@@ -10,18 +7,14 @@ import 'auth_interceptor.dart';
 
 @module
 abstract class NetworkModule {
-  static const String _defaultDesktopApiUrl = 'http://127.0.0.1:8000/api/v1';
-  static const String _defaultLanApiUrl = 'http://192.168.1.10:8000/api/v1';
+  static const String _defaultApiUrl = 'http://192.168.1.10:8000/api/v1';
 
   static String resolveApiBaseUrl() {
     const compileBaseUrl = String.fromEnvironment('API_URL', defaultValue: '');
     final envUrl = dotenv.isInitialized ? dotenv.env['API_URL'] : null;
-    final defaultUrl = (!kIsWeb && (Platform.isIOS || Platform.isAndroid))
-        ? _defaultLanApiUrl
-        : _defaultDesktopApiUrl;
     var baseUrl = compileBaseUrl.isNotEmpty
         ? compileBaseUrl
-        : ((envUrl != null && envUrl.isNotEmpty) ? envUrl : defaultUrl);
+        : ((envUrl != null && envUrl.isNotEmpty) ? envUrl : _defaultApiUrl);
     if (!baseUrl.endsWith('/')) {
       baseUrl += '/';
     }
