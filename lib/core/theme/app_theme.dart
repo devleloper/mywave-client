@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'mywave_motion.dart';
 import 'mywave_tokens.dart';
 
 class AppTheme {
@@ -113,7 +114,43 @@ class AppTheme {
       colorScheme: scheme,
       textTheme: _buildTextTheme(base.textTheme, tokens),
       dividerColor: tokens.border,
-      focusColor: tokens.action.withValues(alpha: 0.35),
+      // Eliminate all default Material ripple, ink splash, and highlight effects.
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      hoverColor: Colors.transparent,
+      focusColor: tokens.action.withValues(alpha: 0.28),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: MyWavePageTransitionsBuilder(),
+          TargetPlatform.iOS: MyWavePageTransitionsBuilder(),
+          TargetPlatform.macOS: MyWavePageTransitionsBuilder(),
+          TargetPlatform.linux: MyWavePageTransitionsBuilder(),
+          TargetPlatform.windows: MyWavePageTransitionsBuilder(),
+        },
+      ),
+      scrollbarTheme: ScrollbarThemeData(
+        thickness: WidgetStateProperty.all(4),
+        radius: const Radius.circular(4),
+        thumbColor: WidgetStateProperty.all(
+          tokens.textSecondary.withValues(alpha: 0.28),
+        ),
+        trackColor: WidgetStateProperty.all(Colors.transparent),
+        trackBorderColor: WidgetStateProperty.all(Colors.transparent),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: tokens.surface.withValues(alpha: 0.95),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: tokens.glassBorder),
+        ),
+        textStyle: TextStyle(
+          color: tokens.textPrimary,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        waitDuration: const Duration(milliseconds: 450),
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         foregroundColor: tokens.textPrimary,

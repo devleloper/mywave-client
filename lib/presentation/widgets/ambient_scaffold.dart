@@ -256,24 +256,27 @@ class MyWaveCoverArtwork extends StatelessWidget {
 class MyWaveBrandIcon extends StatelessWidget {
   final double size;
   final double borderRadius;
+  final bool forceSignatureTheme;
 
   const MyWaveBrandIcon({
     super.key,
     this.size = 38,
     this.borderRadius = 10,
+    this.forceSignatureTheme = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final mw = context.mw;
-    final useCoverPalette = mw.matchCoverColors;
+    final useCoverPalette = !forceSignatureTheme && mw.matchCoverColors;
+    final isDark = forceSignatureTheme || mw.isDark;
 
     final Color bgTop;
     final Color bgBottom;
     final Color borderColor;
     final Color? waveTint;
 
-    if (mw.isDark) {
+    if (isDark) {
       if (useCoverPalette) {
         bgTop = Color.lerp(mw.playerDeepTone, mw.playerBase, 0.25)!;
         bgBottom = Color.lerp(mw.playerBase, Colors.black, 0.22)!;

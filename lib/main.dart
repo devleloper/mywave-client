@@ -4,15 +4,20 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:screen_corner_radius/screen_corner_radius.dart';
 
 import 'core/di/injection.dart';
+import 'core/platform/telegram_web_app.dart';
 import 'core/router/app_router.dart';
 import 'core/services/player_transition_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/mywave_motion.dart';
 import 'presentation/core/bloc/app_settings_cubit.dart';
 import 'presentation/core/bloc/theme_cubit.dart';
 import 'presentation/features/player/bloc/audio_player_bloc.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (TelegramWebAppBridge.isTelegramMiniApp) {
+    TelegramWebAppBridge.readyAndExpand();
+  }
   try {
     await dotenv.load(fileName: '.env');
   } catch (_) {
@@ -71,7 +76,8 @@ class MyWaveApp extends StatelessWidget {
               hasActiveTrack: hasActive,
             ),
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-            themeAnimationDuration: const Duration(milliseconds: 300),
+            themeAnimationDuration: MyWaveMotion.ambient,
+            themeAnimationCurve: MyWaveMotion.easeInOutFluid,
             routerConfig: appRouter,
           );
         },

@@ -3,10 +3,18 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import 'mywave_tokens.dart';
+
+CoverPalette _extractRgbaInIsolate(({Uint8List rgba, String coverKey}) args) {
+  return CoverPaletteService.extractFromRgba(
+    args.rgba,
+    coverKey: args.coverKey,
+  );
+}
 
 /// Off-frame cover palette extractor with bounded LRU cache and stale-request protection.
 /// Never derives colors from track titles; computes palettes strictly from decoded pixels.
@@ -197,10 +205,13 @@ class CoverPaletteService {
           format: ui.ImageByteFormat.rawRgba,
         );
         if (byteData == null) return CoverPalette.fallback;
-        final palette = extractFromRgba(
-          byteData.buffer.asUint8List(),
-          coverKey: coverKey,
-        );
+        final rawBytes = byteData.buffer.asUint8List();
+        final palette = kIsWeb
+            ? extractFromRgba(rawBytes, coverKey: coverKey)
+            : await compute(
+                _extractRgbaInIsolate,
+                (rgba: rawBytes, coverKey: coverKey),
+              );
         _putCache(coverKey, palette);
         return palette;
       } finally {
