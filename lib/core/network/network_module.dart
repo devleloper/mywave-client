@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:injectable/injectable.dart';
 
@@ -14,7 +15,12 @@ abstract class NetworkModule {
     final envUrl = dotenv.isInitialized ? dotenv.env['API_URL'] : null;
     var baseUrl = compileBaseUrl.isNotEmpty
         ? compileBaseUrl
-        : ((envUrl != null && envUrl.isNotEmpty) ? envUrl : _defaultApiUrl);
+        : ((envUrl != null && envUrl.isNotEmpty)
+            ? envUrl
+            : (kIsWeb &&
+                    (Uri.base.scheme == 'http' || Uri.base.scheme == 'https')
+                ? '${Uri.base.origin}/api/v1'
+                : _defaultApiUrl));
     if (!baseUrl.endsWith('/')) {
       baseUrl += '/';
     }
