@@ -1,20 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../core/services/player_navigation_coordinator.dart';
+import '../../../../core/theme/mywave_design_tokens.dart';
 import '../../../../core/theme/mywave_tokens.dart';
+import '../../../../data/datasources/remote/auth_api_client.dart';
 import '../../../../domain/entities/artist.dart';
 import '../../../../domain/entities/playback_context.dart';
 import '../../../../domain/entities/track.dart';
 import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_components.dart';
 import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
 import '../../player/bloc/audio_player_event.dart';
 import '../../player/bloc/audio_player_state.dart';
-import '../../player/view/audio_player_screen.dart';
-import '../../profile/view/player_style_screen.dart';
 import '../bloc/home_bloc.dart';
 import '../bloc/home_event.dart';
 import '../bloc/home_state.dart';
@@ -27,10 +31,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (bloc != null) {
-      return BlocProvider.value(
-        value: bloc!,
-        child: const _HomeView(),
-      );
+      return BlocProvider.value(value: bloc!, child: const _HomeView());
     }
     return BlocProvider(
       create: (_) => getIt<HomeBloc>()..add(LoadHomeDataEvent()),
@@ -39,25 +40,50 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _HomeView extends StatelessWidget {
+class _HomeView extends StatefulWidget {
   const _HomeView();
 
+  @override
+  State<_HomeView> createState() => _HomeViewState();
+}
+
+class _HomeViewState extends State<_HomeView> {
+  HomeRecommendationsDto? _recommendations;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadRecommendations());
+  }
+
+  Future<void> _loadRecommendations() async {
+    if (!getIt.isRegistered<MyWaveSessionClient>()) return;
+    final dto = await getIt<MyWaveSessionClient>().fetchHomeRecommendations();
+    if (mounted && dto != null) {
+      setState(() => _recommendations = dto);
+    }
+  }
+
   void _openFullPlayer(BuildContext context) {
-    Navigator.of(context, rootNavigator: true).push(
-      PageRouteBuilder(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 360),
-        reverseTransitionDuration: const Duration(milliseconds: 280),
-        pageBuilder: (_, anim, _) => AudioPlayerScreen(routeAnimation: anim),
-      ),
-    );
+    PlayerNavigationCoordinator.openPlayer(context);
   }
 
   void _openStylePicker(BuildContext context) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerStyleScreen(
-          onStyleApplied: () => _openFullPlayer(context),
+    PlayerNavigationCoordinator.openStylePicker(
+      context,
+      reopenPlayerOnApply: true,
+    );
+  }
+
+  void _playMyWave(BuildContext context, List<Track> waveTracks) {
+    if (waveTracks.isEmpty) return;
+    context.read<AudioPlayerBloc>().add(
+      PlayTrackEvent(
+        track: waveTracks.first,
+        initialQueue: waveTracks,
+        context: const PlaybackContext(
+          type: PlaybackContextType.chart,
+          id: 'my_wave_stream',
         ),
       ),
     );
@@ -68,9 +94,7 @@ class _HomeView extends StatelessWidget {
     final mw = context.mw;
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 700;
-    final hPad = width >= 1160
-        ? 44.0
-        : (width <= 370 ? 16.0 : 20.0);
+    final hPad = MyWaveBreakpoints.horizontalPadding(width);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -79,11 +103,16 @@ class _HomeView extends StatelessWidget {
         child: BlocBuilder<HomeBloc, HomeState>(
           builder: (context, homeState) {
             return BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+              buildWhen: (prev, curr) =>
+                  prev.currentTrack?.id != curr.currentTrack?.id ||
+                  prev.isPlaying != curr.isPlaying ||
+                  prev.queue.length != curr.queue.length,
               builder: (context, playerState) {
                 final charts = homeState is HomeLoaded
                     ? homeState.charts
                     : const <Track>[];
-                final spotlightTrack = playerState.currentTrack ??
+                final spotlightTrack =
+                    playerState.currentTrack ??
                     (charts.isNotEmpty ? charts.first : null);
                 final isSpotlightPlaying =
                     playerState.currentTrack != null && playerState.isPlaying;
@@ -96,9 +125,14 @@ class _HomeView extends StatelessWidget {
                   }
                 }
 
+                final myWaveTracks = _recommendations?.myWave ?? const <Track>[];
+                final shelves =
+                    _recommendations?.shelves ??
+                    const <RecommendationShelfDto>[];
+
                 return CustomScrollView(
                   slivers: [
-                    // Header row: Home + Search icon
+                    // Header row: Home + My Wave trigger + Search icon
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(
                         hPad,
@@ -112,31 +146,37 @@ class _HomeView extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 'Home',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .displaySmall
+                                style: Theme.of(context).textTheme.displaySmall
                                     ?.copyWith(
                                       fontSize: isDesktop ? 40 : 32,
                                       fontWeight: FontWeight.w800,
                                     ),
                               ),
                             ),
-                            Semantics(
-                              button: true,
-                              label: 'Search',
-                              child: InkWell(
-                                onTap: () => context.go(AppRoutes.search),
-                                customBorder: const CircleBorder(),
-                                child: SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: Icon(
-                                    Icons.search_rounded,
-                                    color: mw.textPrimary,
-                                    size: 24,
-                                  ),
+                            if (myWaveTracks.isNotEmpty) ...[
+                              MyWaveActionButton(
+                                key: const Key('home_my_wave_button'),
+                                label: 'My Wave',
+                                height: 40,
+                                borderRadius: MyWaveRadius.allPill,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
                                 ),
+                                leading: Icon(
+                                  Icons.waves_rounded,
+                                  color: mw.onAction,
+                                  size: 18,
+                                ),
+                                onPressed: () =>
+                                    _playMyWave(context, myWaveTracks),
                               ),
+                              const SizedBox(width: 8),
+                            ],
+                            MyWaveCircleIconButton(
+                              icon: Icons.search_rounded,
+                              iconSize: 24,
+                              semanticLabel: 'Search',
+                              onTap: () => context.go(AppRoutes.search),
                             ),
                           ],
                         ),
@@ -185,26 +225,131 @@ class _HomeView extends StatelessWidget {
                                   ),
                                 );
                               } else if (playerState.isPlaying) {
-                                context
-                                    .read<AudioPlayerBloc>()
-                                    .add(PauseEvent());
+                                context.read<AudioPlayerBloc>().add(
+                                  PauseEvent(),
+                                );
                               } else {
-                                context
-                                    .read<AudioPlayerBloc>()
-                                    .add(ResumeEvent());
+                                context.read<AudioPlayerBloc>().add(
+                                  ResumeEvent(),
+                                );
                               }
                             },
                           ),
                         ),
                       ),
 
+                    // Personalized Recommendation Shelves (non-empty only)
+                    for (final shelf in shelves)
+                      if (shelf.tracks.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 26),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: hPad,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        shelf.title,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.headlineMedium,
+                                      ),
+                                      if (shelf.subtitle.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          shelf.subtitle,
+                                          style: TextStyle(
+                                            color: mw.textSecondary,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  height: 186,
+                                  child: ListView.separated(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: hPad,
+                                    ),
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: shelf.tracks.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(width: 14),
+                                    itemBuilder: (ctx, idx) {
+                                      final tr = shelf.tracks[idx];
+                                      return MyWavePressable(
+                                        onTap: () =>
+                                            context.read<AudioPlayerBloc>().add(
+                                              PlayTrackEvent(
+                                                track: tr,
+                                                initialQueue: shelf.tracks,
+                                                context: PlaybackContext(
+                                                  type:
+                                                      PlaybackContextType.chart,
+                                                  id: shelf.id,
+                                                ),
+                                              ),
+                                            ),
+                                        borderRadius: MyWaveRadius.allMd,
+                                        child: SizedBox(
+                                          width: 134,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              MyWaveCoverArtwork(
+                                                url: tr.album?.coverUrl,
+                                                width: 134,
+                                                height: 134,
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                tr.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(fontSize: 13.5),
+                                              ),
+                                              Text(
+                                                tr.artist?.name ?? '',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: mw.textSecondary,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
                     // Body: Global charts (+ Artists column on wide Desktop)
                     if (homeState is HomeLoading)
-                      SliverFillRemaining(
+                      const SliverFillRemaining(
                         hasScrollBody: false,
-                        child: Center(
-                          child: CircularProgressIndicator(color: mw.action),
-                        ),
+                        child: Center(child: MyWaveLoader()),
                       )
                     else if (homeState is HomeError)
                       SliverFillRemaining(
@@ -221,11 +366,15 @@ class _HomeView extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              OutlinedButton(
-                                onPressed: () => context
-                                    .read<HomeBloc>()
-                                    .add(LoadHomeDataEvent()),
-                                child: const Text('Retry'),
+                              MyWaveActionButton(
+                                label: 'Retry',
+                                variant: MyWaveButtonVariant.secondary,
+                                onPressed: () {
+                                  context.read<HomeBloc>().add(
+                                    LoadHomeDataEvent(),
+                                  );
+                                  unawaited(_loadRecommendations());
+                                },
                               ),
                             ],
                           ),
@@ -245,9 +394,9 @@ class _HomeView extends StatelessWidget {
                                   children: [
                                     Text(
                                       'Global charts',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .headlineMedium,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.headlineMedium,
                                     ),
                                     const SizedBox(height: 16),
                                     for (var i = 0; i < charts.length; i++)
@@ -257,7 +406,7 @@ class _HomeView extends StatelessWidget {
                                         allTracks: charts,
                                         isPlayingRow:
                                             playerState.currentTrack?.id ==
-                                                charts[i].id,
+                                            charts[i].id,
                                         showDuration: true,
                                         onOpenMenu: () => showTrackMenuModal(
                                           context,
@@ -279,21 +428,22 @@ class _HomeView extends StatelessWidget {
                                   children: [
                                     Text(
                                       'Artists',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .headlineMedium,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.headlineMedium,
                                     ),
                                     const SizedBox(height: 18),
                                     Wrap(
                                       spacing: 24,
                                       runSpacing: 20,
-                                      children: uniqueArtists.take(4).map((art) {
-                                        return InkWell(
+                                      children: uniqueArtists.take(4).map((
+                                        art,
+                                      ) {
+                                        return MyWavePressable(
                                           onTap: () => context.push(
                                             '/${AppRoutes.artist}/${art.id}',
                                           ),
-                                          borderRadius:
-                                              BorderRadius.circular(16),
+                                          borderRadius: MyWaveRadius.allLg,
                                           child: SizedBox(
                                             width: 148,
                                             child: Column(
@@ -310,9 +460,9 @@ class _HomeView extends StatelessWidget {
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .titleSmall,
+                                                  style: Theme.of(
+                                                    context,
+                                                  ).textTheme.titleSmall,
                                                 ),
                                               ],
                                             ),
@@ -358,7 +508,6 @@ class _HomeView extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // Reserve scroll space so last item rises cleanly above mobile dock + mini-player
                       SliverToBoxAdapter(
                         child: SizedBox(
                           height: isDesktop
@@ -400,12 +549,15 @@ class _NowPlayingSpotlightCard extends StatelessWidget {
     final mw = context.mw;
     final height = isDesktop ? 309.0 : 238.0;
 
-    return GestureDetector(
+    return MyWavePressable(
       onTap: onTapCard,
+      borderRadius: MyWaveRadius.allXl,
+      pressScale: 0.99,
+      enableHoverFill: false,
       child: Container(
         height: height,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: MyWaveRadius.allXl,
           border: Border.all(
             color: Colors.white.withValues(alpha: 0.14),
             width: 0.8,
@@ -418,10 +570,7 @@ class _NowPlayingSpotlightCard extends StatelessWidget {
             if (isDesktop)
               Row(
                 children: [
-                  Expanded(
-                    flex: 4,
-                    child: Container(color: mw.playerDeepTone),
-                  ),
+                  Expanded(flex: 4, child: Container(color: mw.playerDeepTone)),
                   Expanded(
                     flex: 6,
                     child: MyWaveCoverArtwork(
@@ -439,7 +588,6 @@ class _NowPlayingSpotlightCard extends StatelessWidget {
                 borderRadius: BorderRadius.zero,
               ),
 
-            // Reading shade gradient for guaranteed text contrast
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: isDesktop
@@ -472,7 +620,6 @@ class _NowPlayingSpotlightCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Status pill
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -504,10 +651,11 @@ class _NowPlayingSpotlightCard extends StatelessWidget {
                       track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                      ),
+                      style: Theme.of(context).textTheme.displayMedium
+                          ?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -618,28 +766,26 @@ class _PlayCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: isPlaying ? 'Pause' : 'Play',
-      child: GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
-          child: Icon(
-            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            color: iconColor,
-            size: size * 0.52,
-          ),
+    return MyWavePressable(
+      onTap: onTap,
+      borderRadius: MyWaveRadius.allPill,
+      pressScale: 0.92,
+      enableHoverFill: false,
+      semanticLabel: isPlaying ? 'Pause' : 'Play',
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
+        child: Icon(
+          isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          color: iconColor,
+          size: size * 0.52,
         ),
       ),
     );
   }
 }
 
-/// Chart row with three independent hit targets (row -> play, artwork -> album, more -> menu).
 class _ChartTrackRow extends StatelessWidget {
   final int index;
   final Track track;
@@ -667,14 +813,13 @@ class _ChartTrackRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: isPlayingRow
             ? (mw.isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : mw.highlight.withValues(alpha: 0.7))
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : mw.highlight.withValues(alpha: 0.7))
             : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         children: [
-          // Index + Artwork (separate hit target to open album)
           SizedBox(
             width: 34,
             child: Center(
@@ -688,13 +833,15 @@ class _ChartTrackRow extends StatelessWidget {
               ),
             ),
           ),
-          GestureDetector(
+          MyWavePressable(
             onTap: () {
               if (track.album != null) {
                 context.push('/${AppRoutes.album}/${track.album!.id}');
               }
             },
-            behavior: HitTestBehavior.opaque,
+            borderRadius: MyWaveRadius.allSm,
+            pressScale: 0.95,
+            enableHoverFill: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: MyWaveCoverArtwork(
@@ -706,9 +853,8 @@ class _ChartTrackRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          // Title + Artist (tapping plays track)
           Expanded(
-            child: GestureDetector(
+            child: MyWavePressable(
               onTap: () {
                 context.read<AudioPlayerBloc>().add(
                   PlayTrackEvent(
@@ -721,7 +867,8 @@ class _ChartTrackRow extends StatelessWidget {
                   ),
                 );
               },
-              behavior: HitTestBehavior.opaque,
+              borderRadius: MyWaveRadius.allSm,
+              pressScale: 0.99,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Column(
@@ -758,23 +905,12 @@ class _ChartTrackRow extends StatelessWidget {
               style: TextStyle(color: mw.textSecondary, fontSize: 13),
             ),
           ],
-          // More menu button (separate hit target, no bubbling)
-          Semantics(
-            button: true,
-            label: 'Track options for ${track.title}',
-            child: InkWell(
-              onTap: onOpenMenu,
-              customBorder: const CircleBorder(),
-              child: SizedBox(
-                width: 44,
-                height: 44,
-                child: Icon(
-                  Icons.more_horiz_rounded,
-                  color: mw.textSecondary,
-                  size: 20,
-                ),
-              ),
-            ),
+          MyWaveCircleIconButton(
+            icon: Icons.more_horiz_rounded,
+            iconColor: mw.textSecondary,
+            iconSize: 20,
+            semanticLabel: 'Track options for ${track.title}',
+            onTap: onOpenMenu,
           ),
         ],
       ),

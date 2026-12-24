@@ -6,10 +6,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../core/theme/mywave_design_tokens.dart';
 import '../../../../core/theme/mywave_tokens.dart';
 import '../../../../domain/entities/playback_context.dart';
 import '../../../core/bloc/app_settings_cubit.dart';
 import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_components.dart';
 import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
 import '../../player/bloc/audio_player_event.dart';
@@ -144,14 +146,13 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                       ),
                       if (_controller.text.isNotEmpty)
-                        IconButton(
-                          tooltip: 'Clear search',
-                          onPressed: _clear,
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: mw.textSecondary,
-                            size: 20,
-                          ),
+                        MyWaveCircleIconButton(
+                          icon: Icons.close_rounded,
+                          iconColor: mw.textSecondary,
+                          iconSize: 20,
+                          size: 38,
+                          semanticLabel: 'Clear search',
+                          onTap: _clear,
                         ),
                     ],
                   ),
@@ -164,35 +165,36 @@ class _SearchScreenState extends State<SearchScreen> {
                     return AnimatedSwitcher(
                       duration: const Duration(milliseconds: 160),
                       child: switch (state) {
-                        SearchLoading() => Center(
-                            key: const ValueKey('search_loading'),
-                            child: CircularProgressIndicator(color: mw.action),
-                          ),
+                        SearchLoading() => const Center(
+                          key: ValueKey('search_loading'),
+                          child: MyWaveLoader(),
+                        ),
                         SearchError(:final message) => Center(
-                            key: const ValueKey('search_error'),
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    message,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: mw.danger),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  OutlinedButton(
-                                    onPressed: () {
-                                      if (_controller.text.trim().isNotEmpty) {
-                                        _runImmediate(_controller.text.trim());
-                                      }
-                                    },
-                                    child: const Text('Retry'),
-                                  ),
-                                ],
-                              ),
+                          key: const ValueKey('search_error'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  message,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: mw.danger),
+                                ),
+                                const SizedBox(height: 12),
+                                MyWaveActionButton(
+                                  label: 'Retry',
+                                  variant: MyWaveButtonVariant.secondary,
+                                  onPressed: () {
+                                    if (_controller.text.trim().isNotEmpty) {
+                                      _runImmediate(_controller.text.trim());
+                                    }
+                                  },
+                                ),
+                              ],
                             ),
                           ),
+                        ),
                         SearchLoaded() => _SearchLoadedBody(
                             key: ValueKey('search_loaded_${_controller.text}'),
                             state: state,
@@ -269,24 +271,29 @@ class _RecentSearchesBody extends StatelessWidget {
               'Recent searches',
               style: Theme.of(context).textTheme.headlineSmall,
             ),
-            TextButton(
+            MyWaveActionButton(
+              label: 'Clear all',
+              variant: MyWaveButtonVariant.ghost,
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               onPressed: () =>
                   context.read<AppSettingsCubit>().clearRecentSearches(),
-              child: Text('Clear all', style: TextStyle(color: mw.textSecondary)),
             ),
           ],
         ),
         const SizedBox(height: 6),
         for (final q in recents)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          MyWaveTile(
             leading: Icon(Icons.history_rounded, color: mw.textSecondary),
             title: Text(q, style: Theme.of(context).textTheme.titleSmall),
-            trailing: IconButton(
-              tooltip: 'Remove search',
-              onPressed: () =>
+            trailing: MyWaveCircleIconButton(
+              icon: Icons.close_rounded,
+              iconColor: mw.textSecondary,
+              iconSize: 18,
+              size: 38,
+              semanticLabel: 'Remove search',
+              onTap: () =>
                   context.read<AppSettingsCubit>().removeRecentSearch(q),
-              icon: Icon(Icons.close_rounded, color: mw.textSecondary, size: 18),
             ),
             onTap: () => onSelectQuery(q),
           ),
@@ -348,9 +355,9 @@ class _SearchLoadedBody extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(width: 16),
               itemBuilder: (_, idx) {
                 final art = state.artists[idx];
-                return InkWell(
+                return MyWavePressable(
                   onTap: () => context.push('/${AppRoutes.artist}/${art.id}'),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: MyWaveRadius.allMd,
                   child: SizedBox(
                     width: 86,
                     child: Column(
@@ -389,9 +396,9 @@ class _SearchLoadedBody extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(width: 14),
               itemBuilder: (_, idx) {
                 final alb = state.albums[idx];
-                return InkWell(
+                return MyWavePressable(
                   onTap: () => context.push('/${AppRoutes.album}/${alb.id}'),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: MyWaveRadius.allMd,
                   child: SizedBox(
                     width: 120,
                     child: Column(
@@ -433,23 +440,17 @@ class _SearchLoadedBody extends StatelessWidget {
           Text('Tracks', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 8),
           for (final tr in state.tracks)
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 6,
-                vertical: 2,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              tileColor: tr.id == activeTrackId
-                  ? mw.highlight.withValues(alpha: 0.45)
-                  : Colors.transparent,
-              leading: GestureDetector(
+            MyWaveTile(
+              highlighted: tr.id == activeTrackId,
+              leading: MyWavePressable(
                 onTap: () {
                   if (tr.album != null) {
                     context.push('/${AppRoutes.album}/${tr.album!.id}');
                   }
                 },
+                borderRadius: MyWaveRadius.allSm,
+                pressScale: 0.95,
+                enableHoverFill: false,
                 child: MyWaveCoverArtwork(
                   url: tr.album?.coverUrl,
                   width: 46,
@@ -469,12 +470,15 @@ class _SearchLoadedBody extends StatelessWidget {
                 tr.artist?.name ?? 'Unknown Artist',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: mw.textSecondary),
+                style: TextStyle(color: mw.textSecondary, fontSize: 13),
               ),
-              trailing: IconButton(
-                tooltip: 'More options',
-                onPressed: () => showTrackMenuModal(context, tr),
-                icon: Icon(Icons.more_horiz_rounded, color: mw.textSecondary),
+              trailing: MyWaveCircleIconButton(
+                icon: Icons.more_horiz_rounded,
+                iconColor: mw.textSecondary,
+                iconSize: 20,
+                size: 40,
+                semanticLabel: 'More options',
+                onTap: () => showTrackMenuModal(context, tr),
               ),
               onTap: () {
                 context.read<AudioPlayerBloc>().add(

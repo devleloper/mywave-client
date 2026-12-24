@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import '../../../../data/models/local/local_track.dart';
+import '../../../../data/models/local/local_track_model.dart';
 
 abstract class CollectionState extends Equatable {
   const CollectionState();

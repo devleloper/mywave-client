@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/injection.dart';
+import '../../../../core/theme/mywave_design_tokens.dart';
+import '../../../../core/theme/mywave_motion.dart';
 import '../../../../core/theme/mywave_tokens.dart';
 import '../../../../domain/entities/album.dart';
 import '../../../../domain/entities/artist.dart';
@@ -9,6 +11,7 @@ import '../../../../domain/entities/playback_context.dart';
 import '../../../../domain/entities/track.dart';
 import '../../../../domain/repositories/download_repository.dart';
 import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_components.dart';
 import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
 import '../../player/bloc/audio_player_event.dart';
@@ -101,9 +104,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 child: BlocBuilder<CollectionBloc, CollectionState>(
                   builder: (context, state) {
                     if (state is CollectionLoading) {
-                      return Center(
-                        child: CircularProgressIndicator(color: mw.action),
-                      );
+                      return const Center(child: MyWaveLoader());
                     }
                     if (state is CollectionError) {
                       return Center(
@@ -204,7 +205,10 @@ class _CollectionScreenState extends State<CollectionScreen> {
                                           horizontal: 12,
                                           vertical: 10,
                                         ),
-                                        child: InkWell(
+                                        child: MyWavePressable(
+                                          borderRadius: MyWaveRadius.allMd,
+                                          pressScale: 0.99,
+                                          enableHoverFill: false,
                                           onTap: () {
                                             context.read<AudioPlayerBloc>().add(
                                               PlayTrackEvent(
@@ -266,25 +270,25 @@ class _CollectionScreenState extends State<CollectionScreen> {
                                                   color: mw.action,
                                                   size: 20,
                                                 ),
-                                              IconButton(
-                                                tooltip: 'Remove download',
-                                                onPressed: () =>
+                                              MyWaveCircleIconButton(
+                                                icon: Icons
+                                                    .delete_outline_rounded,
+                                                iconColor: mw.textSecondary,
+                                                iconSize: 20,
+                                                size: 40,
+                                                semanticLabel:
+                                                    'Remove download',
+                                                onTap: () =>
                                                     _removeDownload(ctx, tr.id),
-                                                icon: Icon(
-                                                  Icons.delete_outline_rounded,
-                                                  color: mw.textSecondary,
-                                                  size: 20,
-                                                ),
                                               ),
-                                              IconButton(
-                                                tooltip: 'More options',
-                                                onPressed: () =>
+                                              MyWaveCircleIconButton(
+                                                icon: Icons.more_horiz_rounded,
+                                                iconColor: mw.textSecondary,
+                                                iconSize: 20,
+                                                size: 40,
+                                                semanticLabel: 'More options',
+                                                onTap: () =>
                                                     showTrackMenuModal(ctx, tr),
-                                                icon: Icon(
-                                                  Icons.more_horiz_rounded,
-                                                  color: mw.textSecondary,
-                                                  size: 20,
-                                                ),
                                               ),
                                             ],
                                           ),
@@ -322,11 +326,13 @@ class _FilterTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mw = context.mw;
-    return InkWell(
+    return MyWavePressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: MyWaveRadius.allSm,
+      semanticSelected: selected,
+      semanticLabel: label,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -340,8 +346,8 @@ class _FilterTab extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              curve: const Cubic(0.2, 0, 0, 1),
+              duration: MyWaveMotion.resolve(context, MyWaveMotion.micro),
+              curve: MyWaveMotion.easeOutFluid,
               width: selected ? 44 : 0,
               height: 2.5,
               decoration: BoxDecoration(

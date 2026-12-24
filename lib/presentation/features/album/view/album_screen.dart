@@ -4,9 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/router/routes.dart';
+import '../../../../core/theme/mywave_design_tokens.dart';
 import '../../../../core/theme/mywave_tokens.dart';
 import '../../../../domain/entities/playback_context.dart';
+import '../../../core/bloc/app_settings_cubit.dart';
 import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_components.dart';
 import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
 import '../../player/bloc/audio_player_event.dart';
@@ -23,20 +26,21 @@ class AlbumScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => getIt<AlbumBloc>()..add(LoadAlbumEvent(albumId)),
-      child: const _AlbumView(),
+      child: _AlbumView(albumId: albumId),
     );
   }
 }
 
 class _AlbumView extends StatelessWidget {
-  const _AlbumView();
+  final String albumId;
+  const _AlbumView({required this.albumId});
 
   @override
   Widget build(BuildContext context) {
     final mw = context.mw;
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 768;
-    final hPad = width >= 1160 ? 44.0 : 20.0;
+    final hPad = MyWaveBreakpoints.horizontalPadding(width);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -45,18 +49,37 @@ class _AlbumView extends StatelessWidget {
         child: BlocBuilder<AlbumBloc, AlbumState>(
           builder: (context, state) {
             if (state is AlbumLoading) {
-              return Center(child: CircularProgressIndicator(color: mw.action));
+              return const Center(child: MyWaveLoader());
             }
             if (state is AlbumError) {
               return Center(
-                child: Text(state.message, style: TextStyle(color: mw.danger)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(state.message, style: TextStyle(color: mw.danger)),
+                    const SizedBox(height: 14),
+                    MyWaveActionButton(
+                      label: 'Retry',
+                      variant: MyWaveButtonVariant.secondary,
+                      onPressed: () => context.read<AlbumBloc>().add(
+                        LoadAlbumEvent(albumId),
+                      ),
+                    ),
+                  ],
+                ),
               );
             }
             if (state is AlbumLoaded) {
               final album = state.album;
               final tracks = album.tracks ?? const [];
-              final activeId =
-                  context.watch<AudioPlayerBloc>().state.currentTrack?.id;
+              final activeId = context
+                  .watch<AudioPlayerBloc>()
+                  .state
+                  .currentTrack
+                  ?.id;
+              final isSaved = context.watch<AppSettingsCubit>().isSavedAlbum(
+                album.id,
+              );
 
               final headerMeta = Column(
                 crossAxisAlignment: isWide
@@ -72,14 +95,20 @@ class _AlbumView extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   if (album.artist != null)
-                    InkWell(
+                    MyWavePressable(
                       onTap: () => context.push(
                         '/${AppRoutes.artist}/${album.artist!.id}',
                       ),
+                      borderRadius: MyWaveRadius.allSm,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       child: Text(
                         album.artist!.name,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(color: mw.action),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.titleMedium?.copyWith(color: mw.action),
                       ),
                     ),
                   if (album.releaseDate != null) ...[
@@ -90,34 +119,54 @@ class _AlbumView extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 18),
-                  FilledButton.icon(
-                    onPressed: tracks.isEmpty
-                        ? null
-                        : () {
-                            context.read<AudioPlayerBloc>().add(
-                              PlayTrackEvent(
-                                track: tracks.first,
-                                initialQueue: tracks,
-                                context: PlaybackContext(
-                                  type: PlaybackContextType.album,
-                                  id: album.id,
-                                ),
-                              ),
-                            );
-                          },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: mw.action,
-                      foregroundColor: mw.onAction,
-                      minimumSize: const Size(148, 48),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24),
+                  Wrap(
+                    alignment: isWide
+                        ? WrapAlignment.start
+                        : WrapAlignment.center,
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      MyWaveActionButton(
+                        label: 'Play album',
+                        height: 46,
+                        borderRadius: MyWaveRadius.allPill,
+                        leading: Icon(
+                          Icons.play_arrow_rounded,
+                          color: mw.onAction,
+                          size: 22,
+                        ),
+                        onPressed: tracks.isEmpty
+                            ? null
+                            : () {
+                                context.read<AudioPlayerBloc>().add(
+                                  PlayTrackEvent(
+                                    track: tracks.first,
+                                    initialQueue: tracks,
+                                    context: PlaybackContext(
+                                      type: PlaybackContextType.album,
+                                      id: album.id,
+                                    ),
+                                  ),
+                                );
+                              },
                       ),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text(
-                      'Play album',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
+                      MyWaveActionButton(
+                        label: isSaved ? 'Saved' : 'Save',
+                        variant: MyWaveButtonVariant.secondary,
+                        height: 46,
+                        borderRadius: MyWaveRadius.allPill,
+                        leading: Icon(
+                          isSaved
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_border_rounded,
+                          color: isSaved ? mw.action : mw.textPrimary,
+                          size: 19,
+                        ),
+                        onPressed: () => context
+                            .read<AppSettingsCubit>()
+                            .toggleSavedAlbum(album.id),
+                      ),
+                    ],
                   ),
                 ],
               );
@@ -129,14 +178,13 @@ class _AlbumView extends StatelessWidget {
                     sliver: SliverToBoxAdapter(
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: IconButton(
-                          tooltip: 'Back',
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: Icon(
-                            Icons.chevron_left_rounded,
-                            color: mw.textPrimary,
-                            size: 28,
-                          ),
+                        child: MyWaveCircleIconButton(
+                          icon: Icons.chevron_left_rounded,
+                          iconSize: 28,
+                          semanticLabel: 'Back',
+                          backgroundColor: mw.glassSurface,
+                          borderColor: mw.glassBorder,
+                          onTap: () => Navigator.of(context).maybePop(),
                         ),
                       ),
                     ),
@@ -179,16 +227,8 @@ class _AlbumView extends StatelessWidget {
                       itemBuilder: (ctx, i) {
                         final tr = tracks[i];
                         final active = tr.id == activeId;
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          tileColor: active
-                              ? mw.highlight.withValues(alpha: 0.45)
-                              : Colors.transparent,
+                        return MyWaveTile(
+                          highlighted: active,
                           leading: SizedBox(
                             width: 28,
                             child: Center(
@@ -208,13 +248,17 @@ class _AlbumView extends StatelessWidget {
                             style: TextStyle(
                               color: active ? mw.action : mw.textPrimary,
                               fontWeight: FontWeight.w700,
+                              fontSize: 15,
                             ),
                           ),
                           subtitle: Text(
                             tr.artist?.name ?? album.artist?.name ?? '',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: mw.textSecondary),
+                            style: TextStyle(
+                              color: mw.textSecondary,
+                              fontSize: 13,
+                            ),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -228,13 +272,14 @@ class _AlbumView extends StatelessWidget {
                                   fontSize: 13,
                                 ),
                               ),
-                              IconButton(
-                                tooltip: 'Track options',
-                                onPressed: () => showTrackMenuModal(ctx, tr),
-                                icon: Icon(
-                                  Icons.more_horiz_rounded,
-                                  color: mw.textSecondary,
-                                ),
+                              const SizedBox(width: 4),
+                              MyWaveCircleIconButton(
+                                icon: Icons.more_horiz_rounded,
+                                iconColor: mw.textSecondary,
+                                iconSize: 20,
+                                size: 40,
+                                semanticLabel: 'Track options',
+                                onTap: () => showTrackMenuModal(ctx, tr),
                               ),
                             ],
                           ),
