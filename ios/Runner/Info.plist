@@ -9,6 +9,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MyWave connects to your local MyWave server on Wi-Fi to browse your catalog and stream music.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
