@@ -21,6 +21,7 @@ class MainFlutterWindow: NSWindow {
 
     // Frameless native macOS chrome: hide standard grey titlebar, extend Flutter
     // full-bleed into the title area, keep rounded corners and smooth dragging.
+    self.title = "MyWave"
     self.styleMask.insert(.fullSizeContentView)
     self.titlebarAppearsTransparent = true
     self.titleVisibility = .hidden
@@ -29,13 +30,19 @@ class MainFlutterWindow: NSWindow {
     self.backgroundColor = NSColor(calibratedRed: 0.063, green: 0.071, blue: 0.078, alpha: 1.0)
     self.hasShadow = true
 
+    // Attach an empty transparent toolbar with .unified style so macOS gives the
+    // traffic-light buttons generous inset from the top and left window edges.
+    let emptyToolbar = NSToolbar(identifier: NSToolbar.Identifier("MyWaveWindowToolbar"))
+    emptyToolbar.showsBaselineSeparator = false
+    emptyToolbar.allowsUserCustomization = false
+    self.toolbar = emptyToolbar
     if #available(macOS 11.0, *) {
-      self.toolbarStyle = .unifiedCompact
+      self.toolbarStyle = .unified
     }
 
     if let contentView = self.contentView {
       contentView.wantsLayer = true
-      contentView.layer?.cornerRadius = 16
+      contentView.layer?.cornerRadius = 18
       contentView.layer?.masksToBounds = true
     }
 

@@ -53,7 +53,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   Widget build(BuildContext context) {
     final screenH = MediaQuery.sizeOf(context).height;
     final reduce = MediaQuery.disableAnimationsOf(context);
-    final headerTop = (!kIsWeb && Platform.isMacOS) ? 32.0 : 12.0;
+    final headerTop = (!kIsWeb && Platform.isMacOS) ? 48.0 : 12.0;
 
     return CallbackShortcuts(
       bindings: {

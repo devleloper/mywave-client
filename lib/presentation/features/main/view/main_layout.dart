@@ -515,7 +515,7 @@ class DesktopSidebarNav extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final isCompactNow = compact || box.maxWidth < 150;
-          final topLogoPadding = (!kIsWeb && Platform.isMacOS) ? 44.0 : 28.0;
+          final topLogoPadding = (!kIsWeb && Platform.isMacOS) ? 58.0 : 28.0;
           return SafeArea(
             child: Column(
               children: [
