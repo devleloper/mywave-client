@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:mywave/core/di/injection.dart';
 import 'package:mywave/core/theme/app_theme.dart';
 import 'package:mywave/core/theme/cover_palette_service.dart';
 import 'package:mywave/core/theme/mywave_tokens.dart';
@@ -15,6 +16,8 @@ import 'package:mywave/domain/entities/app_settings.dart';
 import 'package:mywave/domain/entities/artist.dart';
 import 'package:mywave/domain/entities/track.dart';
 import 'package:mywave/presentation/core/bloc/app_settings_cubit.dart';
+import 'package:mywave/presentation/features/artist/bloc/artist_bloc.dart';
+import 'package:mywave/presentation/features/artist/view/artist_screen.dart';
 import 'package:mywave/presentation/features/home/bloc/home_bloc.dart';
 import 'package:mywave/presentation/features/home/bloc/home_event.dart';
 import 'package:mywave/presentation/features/home/view/home_screen.dart';
@@ -227,12 +230,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await _capture(tester, key, outDir, 'mobile_04_player_style_grid.png');
 
-    // 5. Key Player Styles (Cinema, Vinyl, Cassette, Halo, CD Case)
+    // 5. Key Player Styles (Cinema, Vinyl, Cassette, Prism, CD Case)
     for (final style in [
       PlayerStyle.cinema,
       PlayerStyle.vinyl,
       PlayerStyle.cassette,
-      PlayerStyle.halo,
+      PlayerStyle.prism,
       PlayerStyle.cdCase,
     ]) {
       await settingsCubit.setPlayerStyle(style);
@@ -241,8 +244,29 @@ void main() {
       await _capture(tester, key, outDir, 'mobile_player_${style.apiValue}.png');
     }
 
-    // 6. Desktop 1440x900 Home + Sidebar + Bottom Bar
+    // 5b. Redesigned Artist Screen (Mobile 390x844)
+    if (getIt.isRegistered<ArtistBloc>()) getIt.unregister<ArtistBloc>();
+    getIt.registerFactory<ArtistBloc>(() => ArtistBloc(catalogRepo));
+    await tester.pumpWidget(
+      host(
+        Scaffold(
+          body: MyWaveAmbientBackground(
+            child: const ArtistScreen(artistId: 'art_101'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await _capture(tester, key, outDir, 'mobile_05_artist.png');
+
+    // 6. Desktop 1440x900 Welcome
     tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpWidget(host(const OnboardingScreen()));
+    await tester.pump(const Duration(milliseconds: 250));
+    await _capture(tester, key, outDir, 'desktop_00a_welcome_1440x900.png');
+
+    // 6b. Desktop 1440x900 Home + Sidebar + Bottom Bar
     await tester.pumpWidget(
       host(
         Scaffold(
@@ -313,7 +337,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     await _capture(tester, key, outDir, 'desktop_02_player_style_grid_1440x900.png');
 
-    // 9. Desktop 1440x900 All 10 Player Styles
+    // 8b. Desktop 1440x900 Artist Screen
+    await tester.pumpWidget(
+      host(
+        Scaffold(
+          body: MyWaveAmbientBackground(
+            child: const ArtistScreen(artistId: 'art_101'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await _capture(tester, key, outDir, 'desktop_03_artist_1440x900.png');
+    if (getIt.isRegistered<ArtistBloc>()) getIt.unregister<ArtistBloc>();
+
+    // 9. Desktop 1440x900 All 6 Player Styles
     for (final style in PlayerStyle.values) {
       await settingsCubit.setPlayerStyle(style);
       await tester.pumpWidget(host(const AudioPlayerScreen()));

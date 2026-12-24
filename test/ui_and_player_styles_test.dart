@@ -130,12 +130,31 @@ class FakeCatalogRepo implements CatalogRepository {
   @override
   Future<Album> getAlbumDetails(String providerId) => throw UnimplementedError();
   @override
-  Future<List<Album>> getArtistAlbums(String providerId) async => const [];
+  Future<Artist> getArtistDetails(String providerId) async => const Artist(
+    id: 'art_101',
+    name: 'Velvet Meridian',
+    fans: 428900,
+  );
   @override
-  Future<Artist> getArtistDetails(String providerId) =>
-      throw UnimplementedError();
+  Future<List<Album>> getArtistAlbums(String providerId) async => const [
+    Album(
+      id: 'alb_201',
+      title: 'Nightfall Overpass',
+      releaseDate: '2026-09-12',
+      trackCount: 10,
+    ),
+    Album(
+      id: 'alb_202',
+      title: 'Deep Current',
+      releaseDate: '2026-05-03',
+      trackCount: 3,
+    ),
+  ];
   @override
-  Future<List<Track>> getArtistTopTracks(String providerId) async => const [];
+  Future<List<Track>> getArtistTopTracks(String providerId) async => const [
+    _sampleTrack1,
+    _sampleTrack2,
+  ];
   @override
   Future<List<Track>> getCharts() async => const [];
   @override
@@ -342,6 +361,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     // Open Sign Out dialog and verify Cancel preserves state
+    await tester.ensureVisible(find.byKey(const Key('profile_sign_out_button')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('profile_sign_out_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));

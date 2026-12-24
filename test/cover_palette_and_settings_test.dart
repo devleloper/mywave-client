@@ -9,7 +9,7 @@ import 'package:mywave/core/theme/mywave_tokens.dart';
 import 'package:mywave/data/datasources/local/settings_storage.dart';
 import 'package:mywave/domain/entities/app_settings.dart';
 import 'package:mywave/presentation/core/bloc/app_settings_cubit.dart';
-import 'package:mywave/presentation/features/player/styles/player_styles.dart';
+import 'package:mywave/presentation/features/player/widgets/player_lyrics_overlay.dart';
 
 Uint8List _solidRgba(int r, int g, int b, {int a = 255, int pixels = 64 * 64}) {
   final out = Uint8List(pixels * 4);
