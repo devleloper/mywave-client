@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../core/theme/mywave_tokens.dart';
 
@@ -221,11 +222,22 @@ class MyWaveCoverArtwork extends StatelessWidget {
       ),
     );
 
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheW = (width != null && width!.isFinite && width! > 0)
+        ? (width! * dpr).round().clamp(64, 1024)
+        : null;
+    final cacheH = (height != null && height!.isFinite && height! > 0)
+        ? (height! * dpr).round().clamp(64, 1024)
+        : null;
+
     final imageWidget = (url != null && url!.isNotEmpty)
         ? CachedNetworkImage(
             imageUrl: url!,
             width: width,
             height: height,
+            memCacheWidth: cacheW,
+            memCacheHeight: cacheH,
+            fadeInDuration: const Duration(milliseconds: 100),
             fit: fit,
             placeholder: (_, _) => placeholder,
             errorWidget: (_, _, _) => placeholder,
@@ -236,6 +248,110 @@ class MyWaveCoverArtwork extends StatelessWidget {
       return ClipOval(child: imageWidget);
     }
     return ClipRRect(borderRadius: borderRadius, child: imageWidget);
+  }
+}
+
+/// Adaptive vector MyWave brand icon that responds smoothly to Dark/Light mode
+/// and Match Cover Colors (mirrors Apple Icon Composer Default, Dark & Tinted looks).
+class MyWaveBrandIcon extends StatelessWidget {
+  final double size;
+  final double borderRadius;
+
+  const MyWaveBrandIcon({
+    super.key,
+    this.size = 38,
+    this.borderRadius = 10,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final mw = context.mw;
+    final useCoverPalette = mw.matchCoverColors;
+
+    final Color bgTop;
+    final Color bgBottom;
+    final Color borderColor;
+    final Color? waveTint;
+
+    if (mw.isDark) {
+      if (useCoverPalette) {
+        bgTop = Color.lerp(mw.playerDeepTone, mw.playerBase, 0.25)!;
+        bgBottom = Color.lerp(mw.playerBase, Colors.black, 0.22)!;
+        borderColor = mw.playerAccent.withValues(alpha: 0.34);
+        waveTint = mw.playerAccent;
+      } else {
+        bgTop = const Color(0xFF14353C);
+        bgBottom = const Color(0xFF09181D);
+        borderColor = const Color(0xFF36E0CE).withValues(alpha: 0.32);
+        waveTint = const Color(0xFF36E0CE);
+      }
+    } else {
+      if (useCoverPalette) {
+        bgTop = Colors.white;
+        bgBottom = Color.lerp(Colors.white, mw.playerAccent, 0.30)!;
+        borderColor = mw.action.withValues(alpha: 0.24);
+        waveTint = mw.action;
+      } else {
+        bgTop = Colors.white;
+        bgBottom = const Color(0xFFACF2E7);
+        borderColor = const Color(0xFFD9E0E1);
+        waveTint = null; // Original Lagoon gradient
+      }
+    }
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      curve: const Cubic(0.4, 0, 0.2, 1),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(borderRadius),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [bgTop, bgBottom],
+        ),
+        border: Border.all(color: borderColor, width: 0.9),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: mw.isDark ? 0.32 : 0.10),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius - 0.5),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            SvgPicture.asset(
+              'assets/brand/icon_waves.svg',
+              fit: BoxFit.cover,
+              colorFilter: waveTint != null
+                  ? ColorFilter.mode(waveTint, BlendMode.srcIn)
+                  : null,
+            ),
+            // Subtle top glass specular highlight matching Liquid Glass icon
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0.0, 0.42],
+                    colors: [
+                      Colors.white.withValues(alpha: mw.isDark ? 0.14 : 0.22),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -531,19 +531,7 @@ class DesktopSidebarNav extends StatelessWidget {
                         ? MainAxisAlignment.center
                         : MainAxisAlignment.start,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.asset(
-                          'assets/brand/app_icon_lagoon.png',
-                          width: 38,
-                          height: 38,
-                          errorBuilder: (_, _, _) => Icon(
-                            Icons.waves_rounded,
-                            color: mw.action,
-                            size: 32,
-                          ),
-                        ),
-                      ),
+                      const MyWaveBrandIcon(size: 38, borderRadius: 10),
                       if (!isCompactNow) ...[
                         const SizedBox(width: 12),
                         Flexible(

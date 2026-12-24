@@ -91,6 +91,9 @@ class _AudioQualityModalContent extends StatelessWidget {
     return BlocBuilder<AppSettingsCubit, AppSettingsState>(
       builder: (context, settingsState) {
         return BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+          buildWhen: (prev, curr) =>
+              prev.currentTrack?.id != curr.currentTrack?.id ||
+              prev.actualFormat.label != curr.actualFormat.label,
           builder: (context, playerState) {
             final selected = settingsState.settings.qualityPreference;
             final actualLabel = playerState.currentTrack == null
@@ -597,19 +600,7 @@ Future<void> showAboutPrivacyModal(BuildContext context) {
             children: [
               Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.asset(
-                      'assets/brand/app_icon_lagoon.png',
-                      width: 44,
-                      height: 44,
-                      errorBuilder: (_, _, _) => Icon(
-                        Icons.waves_rounded,
-                        size: 36,
-                        color: mw.action,
-                      ),
-                    ),
-                  ),
+                  const MyWaveBrandIcon(size: 44, borderRadius: 12),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -671,6 +662,10 @@ Future<void> showQueueModal(BuildContext context) {
       final mw = ctx.mw;
       final isDesktop = _isDesktopModal(ctx);
       return BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+        buildWhen: (prev, curr) =>
+            prev.currentTrack?.id != curr.currentTrack?.id ||
+            prev.isPlaying != curr.isPlaying ||
+            prev.queue.length != curr.queue.length,
         builder: (context, state) {
           return Container(
             constraints: const BoxConstraints(maxHeight: 520),
