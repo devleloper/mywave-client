@@ -60,6 +60,12 @@ class _LyricsViewWidgetState extends State<LyricsViewWidget> {
   }
 
   @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(LyricsViewWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.lyrics != oldWidget.lyrics) {

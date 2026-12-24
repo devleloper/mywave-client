@@ -1,21 +1,22 @@
-import 'dart:io' show Platform;
 import 'dart:ui';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/services/player_navigation_coordinator.dart';
+import '../../../../core/theme/mywave_design_tokens.dart';
+import '../../../../core/theme/mywave_motion.dart';
 import '../../../../core/theme/mywave_tokens.dart';
 import '../../../../domain/repositories/audio_player_repository.dart';
 import '../../../core/bloc/app_settings_cubit.dart';
 import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_components.dart';
 import '../../../widgets/mywave_modals.dart';
 import '../../player/bloc/audio_player_bloc.dart';
 import '../../player/bloc/audio_player_event.dart';
 import '../../player/bloc/audio_player_state.dart';
-import '../../player/view/audio_player_screen.dart';
-import '../../profile/view/player_style_screen.dart';
 
 /// Unified responsive shell for Mobile (<=699), Compact Rail (700..1159),
 /// and Full Desktop Sidebar (>=1160) per Figma FINAL / Claude.
@@ -45,47 +46,13 @@ class _MainLayoutState extends State<MainLayout> {
   }
 
   Future<void> _openFullPlayer(BuildContext context) async {
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    await Navigator.of(context, rootNavigator: true).push(
-      PageRouteBuilder(
-        opaque: false,
-        transitionDuration: reduce
-            ? const Duration(milliseconds: 110)
-            : const Duration(milliseconds: 360),
-        reverseTransitionDuration: reduce
-            ? const Duration(milliseconds: 110)
-            : const Duration(milliseconds: 280),
-        pageBuilder: (ctx, animation, secondaryAnimation) =>
-            AudioPlayerScreen(routeAnimation: animation),
-        transitionsBuilder: (ctx, animation, secondaryAnimation, child) {
-          if (reduce) return FadeTransition(opacity: animation, child: child);
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: const Cubic(0.2, 0, 0, 1),
-            reverseCurve: const Cubic(0.4, 0, 1, 1),
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.08),
-                end: Offset.zero,
-              ).animate(curved),
-              child: child,
-            ),
-          );
-        },
-      ),
-    );
+    await PlayerNavigationCoordinator.openPlayer(context);
   }
 
   void _openPlayerStylePicker(BuildContext context) {
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => PlayerStyleScreen(
-          onStyleApplied: () => _openFullPlayer(context),
-        ),
-      ),
+    PlayerNavigationCoordinator.openStylePicker(
+      context,
+      reopenPlayerOnApply: true,
     );
   }
 
@@ -235,55 +202,55 @@ class MobileBottomDock extends StatelessWidget {
           final selected = idx == currentIndex;
           final item = items[idx];
           return Expanded(
-            child: Semantics(
-              selected: selected,
-              button: true,
-              label: item.$3,
-              child: InkWell(
-                onTap: () => onSelect(idx),
-                borderRadius: BorderRadius.circular(18),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: const Cubic(0.2, 0, 0, 1),
-                  padding: const EdgeInsets.symmetric(vertical: 7),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? (mw.isDark
-                            ? Colors.white.withValues(alpha: 0.11)
-                            : mw.highlight.withValues(alpha: 0.85))
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        selected ? item.$2 : item.$1,
-                        size: 22,
+            child: MyWavePressable(
+              onTap: () => onSelect(idx),
+              borderRadius: BorderRadius.circular(18),
+              pressScale: 0.96,
+              semanticSelected: selected,
+              semanticLabel: item.$3,
+              child: AnimatedContainer(
+                duration: MyWaveMotion.resolve(context, MyWaveMotion.micro),
+                curve: MyWaveMotion.easeOutFluid,
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? (mw.isDark
+                          ? Colors.white.withValues(alpha: 0.11)
+                          : mw.highlight.withValues(alpha: 0.85))
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      selected ? item.$2 : item.$1,
+                      size: 22,
+                      color: selected ? mw.textPrimary : mw.textSecondary,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      item.$3,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
                         color: selected ? mw.textPrimary : mw.textSecondary,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        item.$3,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected ? mw.textPrimary : mw.textSecondary,
-                        ),
+                    ),
+                    const SizedBox(height: 3),
+                    AnimatedContainer(
+                      duration:
+                          MyWaveMotion.resolve(context, MyWaveMotion.micro),
+                      curve: MyWaveMotion.easeOutFluid,
+                      width: selected ? 20 : 0,
+                      height: 2.5,
+                      decoration: BoxDecoration(
+                        color: mw.action,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      const SizedBox(height: 3),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: selected ? 20 : 0,
-                        height: 2.5,
-                        decoration: BoxDecoration(
-                          color: mw.action,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -348,8 +315,11 @@ class MobileMiniPlayerBar extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: InkWell(
+                        child: MyWavePressable(
                           onTap: onOpenPlayer,
+                          borderRadius: BorderRadius.circular(14),
+                          pressScale: 0.99,
+                          enableHoverFill: false,
                           child: Padding(
                             padding: const EdgeInsets.only(left: 10, right: 6),
                             child: Row(
@@ -460,18 +430,12 @@ class _TransportMiniBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Icon(icon, color: Colors.white, size: size),
-        ),
-      ),
+    return MyWaveCircleIconButton(
+      icon: icon,
+      iconSize: size,
+      iconColor: Colors.white,
+      semanticLabel: label,
+      onTap: onTap,
     );
   }
 }
@@ -515,7 +479,10 @@ class DesktopSidebarNav extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final isCompactNow = compact || box.maxWidth < 150;
-          final topLogoPadding = (!kIsWeb && Platform.isMacOS) ? 58.0 : 28.0;
+          final topLogoPadding =
+              (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS)
+              ? 58.0
+              : 28.0;
           return SafeArea(
             child: Column(
               children: [
@@ -556,11 +523,16 @@ class DesktopSidebarNav extends StatelessWidget {
                     ),
                     child: Tooltip(
                       message: isCompactNow ? items[i].$3 : '',
-                      child: InkWell(
+                      child: MyWavePressable(
                         onTap: () => onSelect(i),
                         borderRadius: BorderRadius.circular(14),
+                        pressScale: 0.98,
+                        semanticSelected: i == currentIndex,
+                        semanticLabel: items[i].$3,
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
+                          duration:
+                              MyWaveMotion.resolve(context, MyWaveMotion.micro),
+                          curve: MyWaveMotion.easeOutFluid,
                           height: 48,
                           padding: EdgeInsets.symmetric(
                             horizontal: isCompactNow ? 0 : 14,
@@ -619,9 +591,10 @@ class DesktopSidebarNav extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 22),
                   child: Tooltip(
                     message: 'Player style',
-                    child: InkWell(
+                    child: MyWavePressable(
                       onTap: onOpenPlayerStyle,
                       borderRadius: BorderRadius.circular(12),
+                      semanticLabel: 'Player style',
                       child: Container(
                         height: 44,
                         padding: EdgeInsets.symmetric(
@@ -731,9 +704,11 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                 width: leftWidth,
                 child: Row(
                   children: [
-                    InkWell(
+                    MyWavePressable(
                       onTap: onOpenPlayer,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
+                      pressScale: 0.96,
+                      enableHoverFill: false,
                       child: MyWaveCoverArtwork(
                         url: track.album?.coverUrl,
                         width: 54,
@@ -743,8 +718,11 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: InkWell(
+                      child: MyWavePressable(
                         onTap: onOpenPlayer,
+                        borderRadius: BorderRadius.circular(10),
+                        pressScale: 0.99,
+                        enableHoverFill: false,
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -774,18 +752,17 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                       ),
                     ),
                     if (barW >= 820)
-                      IconButton(
-                        tooltip: isFav ? 'Remove favorite' : 'Add favorite',
-                        onPressed: () => context
+                      MyWaveCircleIconButton(
+                        icon: isFav
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        iconColor: isFav ? mw.playerAccent : Colors.white,
+                        iconSize: 21,
+                        semanticLabel:
+                            isFav ? 'Remove favorite' : 'Add favorite',
+                        onTap: () => context
                             .read<AppSettingsCubit>()
                             .toggleFavorite(track.id),
-                        icon: Icon(
-                          isFav
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: isFav ? mw.playerAccent : Colors.white,
-                          size: 21,
-                        ),
                       ),
                   ],
                 ),
@@ -801,38 +778,39 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          IconButton(
-                            tooltip: 'Repeat',
-                            onPressed: () => context
+                          MyWaveCircleIconButton(
+                            icon: state.repeatMode == RepeatMode.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded,
+                            iconColor: state.isRepeatEnabled
+                                ? mw.playerAccent
+                                : Colors.white70,
+                            iconSize: 20,
+                            size: 38,
+                            semanticLabel: 'Repeat',
+                            onTap: () => context
                                 .read<AudioPlayerBloc>()
                                 .add(ToggleRepeatEvent()),
-                            icon: Icon(
-                              state.repeatMode == RepeatMode.one
-                                  ? Icons.repeat_one_rounded
-                                  : Icons.repeat_rounded,
-                              color: state.isRepeatEnabled
-                                  ? mw.playerAccent
-                                  : Colors.white70,
-                              size: 20,
-                            ),
                           ),
-                          IconButton(
-                            tooltip: 'Previous',
-                            onPressed: () => context
+                          MyWaveCircleIconButton(
+                            icon: Icons.skip_previous_rounded,
+                            iconColor: Colors.white,
+                            iconSize: 26,
+                            size: 40,
+                            semanticLabel: 'Previous',
+                            onTap: () => context
                                 .read<AudioPlayerBloc>()
                                 .add(SkipToPreviousEvent()),
-                            icon: const Icon(
-                              Icons.skip_previous_rounded,
-                              color: Colors.white,
-                              size: 26,
-                            ),
                           ),
                           const SizedBox(width: 6),
-                          InkWell(
+                          MyWavePressable(
                             onTap: () => context.read<AudioPlayerBloc>().add(
                               state.isPlaying ? PauseEvent() : ResumeEvent(),
                             ),
-                            customBorder: const CircleBorder(),
+                            borderRadius: MyWaveRadius.allPill,
+                            pressScale: 0.92,
+                            enableHoverFill: false,
+                            semanticLabel: state.isPlaying ? 'Pause' : 'Play',
                             child: Container(
                               width: 44,
                               height: 44,
@@ -850,25 +828,23 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: 'Next',
-                            onPressed: () => context
+                          MyWaveCircleIconButton(
+                            icon: Icons.skip_next_rounded,
+                            iconColor: Colors.white,
+                            iconSize: 26,
+                            size: 40,
+                            semanticLabel: 'Next',
+                            onTap: () => context
                                 .read<AudioPlayerBloc>()
                                 .add(SkipToNextEvent()),
-                            icon: const Icon(
-                              Icons.skip_next_rounded,
-                              color: Colors.white,
-                              size: 26,
-                            ),
                           ),
-                          IconButton(
-                            tooltip: 'Open lyrics',
-                            onPressed: onOpenPlayer,
-                            icon: const Icon(
-                              Icons.chat_bubble_outline_rounded,
-                              color: Colors.white70,
-                              size: 20,
-                            ),
+                          MyWaveCircleIconButton(
+                            icon: Icons.chat_bubble_outline_rounded,
+                            iconColor: Colors.white70,
+                            iconSize: 20,
+                            size: 38,
+                            semanticLabel: 'Open lyrics',
+                            onTap: onOpenPlayer,
                           ),
                         ],
                       ),
@@ -885,33 +861,26 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                               fontSize: 11,
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Expanded(
-                            child: SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                trackHeight: 3,
-                                thumbShape: const RoundSliderThumbShape(
-                                  enabledThumbRadius: 5,
-                                ),
-                                overlayShape: const RoundSliderOverlayShape(
-                                  overlayRadius: 12,
-                                ),
-                                activeTrackColor: mw.playerAccent,
-                                inactiveTrackColor: Colors.white24,
-                                thumbColor: Colors.white,
-                              ),
-                              child: Slider(
-                                value: posMs.toDouble(),
-                                min: 0,
-                                max: totalMs.toDouble(),
-                                onChanged: (v) =>
-                                    context.read<AudioPlayerBloc>().add(
-                                      SeekEvent(
-                                        Duration(milliseconds: v.round()),
-                                      ),
+                            child: MyWaveSlider(
+                              value: posMs.toDouble(),
+                              min: 0,
+                              max: totalMs.toDouble(),
+                              trackHeight: 3,
+                              activeColor: mw.playerAccent,
+                              inactiveColor: Colors.white24,
+                              thumbColor: Colors.white,
+                              semanticLabel: 'Playback position',
+                              onChanged: (v) =>
+                                  context.read<AudioPlayerBloc>().add(
+                                    SeekEvent(
+                                      Duration(milliseconds: v.round()),
                                     ),
-                              ),
+                                  ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             formatDuration(state.duration),
                             style: TextStyle(
@@ -934,9 +903,11 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                   children: [
                     if (showQualityPill) ...[
                       Flexible(
-                        child: InkWell(
+                        child: MyWavePressable(
                           onTap: () => showAudioQualityModal(context),
                           borderRadius: BorderRadius.circular(20),
+                          pressScale: 0.96,
+                          semanticLabel: 'Audio quality',
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 12,
@@ -982,40 +953,31 @@ class DesktopBottomPlayerBar extends StatelessWidget {
                         color: Colors.white70,
                         size: 18,
                       ),
+                      const SizedBox(width: 6),
                       SizedBox(
                         width: 74,
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 4,
-                            ),
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 10,
-                            ),
-                            activeTrackColor: mw.playerAccent,
-                            inactiveTrackColor: Colors.white24,
-                            thumbColor: Colors.white,
-                          ),
-                          child: Slider(
-                            value: state.volume,
-                            min: 0,
-                            max: 1,
-                            onChanged: (v) => context
-                                .read<AudioPlayerBloc>()
-                                .add(SetVolumeEvent(v)),
-                          ),
+                        child: MyWaveSlider(
+                          value: state.volume,
+                          min: 0,
+                          max: 1,
+                          trackHeight: 3,
+                          activeColor: mw.playerAccent,
+                          inactiveColor: Colors.white24,
+                          thumbColor: Colors.white,
+                          semanticLabel: 'Volume',
+                          onChanged: (v) => context
+                              .read<AudioPlayerBloc>()
+                              .add(SetVolumeEvent(v)),
                         ),
                       ),
                     ],
-                    IconButton(
-                      tooltip: 'Open full-screen player',
-                      onPressed: onOpenPlayer,
-                      icon: const Icon(
-                        Icons.open_in_full_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
+                    MyWaveCircleIconButton(
+                      icon: Icons.open_in_full_rounded,
+                      iconColor: Colors.white,
+                      iconSize: 18,
+                      size: 38,
+                      semanticLabel: 'Open full-screen player',
+                      onTap: onOpenPlayer,
                     ),
                   ],
                 ),

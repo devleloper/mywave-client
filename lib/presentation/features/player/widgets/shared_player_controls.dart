@@ -3,16 +3,19 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/theme/mywave_design_tokens.dart';
+import '../../../../core/theme/mywave_motion.dart';
 import '../../../../core/theme/mywave_tokens.dart';
 import '../../../../domain/repositories/audio_player_repository.dart';
 import '../../../core/bloc/app_settings_cubit.dart';
 import '../../../widgets/ambient_scaffold.dart';
+import '../../../widgets/mywave_components.dart';
 import '../../../widgets/mywave_modals.dart';
 import '../bloc/audio_player_bloc.dart';
 import '../bloc/audio_player_event.dart';
 import '../bloc/audio_player_state.dart';
 
-/// Shared top bar across all 10 player styles: dismiss, quality pill, track menu.
+/// Shared top bar across all 6 player styles: dismiss, quality pill, track menu.
 class PlayerHeaderBar extends StatelessWidget {
   final AudioPlayerState state;
   final VoidCallback onDismiss;
@@ -32,108 +35,77 @@ class PlayerHeaderBar extends StatelessWidget {
 
     return Row(
       children: [
-        _CircleHeaderBtn(
+        MyWaveCircleIconButton(
           icon: Icons.keyboard_arrow_down_rounded,
-          label: 'Close player',
+          semanticLabel: 'Close player',
           onTap: onDismiss,
+          backgroundColor: Colors.black.withValues(alpha: 0.28),
+          iconColor: Colors.white,
         ),
         const SizedBox(width: 10),
         Expanded(
           child: Center(
-            child: Semantics(
-              button: true,
-              label: 'Audio quality $label',
-              child: InkWell(
-                key: const Key('player_quality_pill'),
-                onTap: () => showAudioQualityModal(context),
-                borderRadius: BorderRadius.circular(22),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
+            child: MyWavePressable(
+              key: const Key('player_quality_pill'),
+              onTap: () => showAudioQualityModal(context),
+              borderRadius: BorderRadius.circular(22),
+              semanticLabel: 'Audio quality $label',
+              pressScale: 0.96,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.32),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.32),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.16),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      EqualizerBarsIcon(color: mw.playerAccent, size: 13),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    EqualizerBarsIcon(color: mw.playerAccent, size: 13),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: Colors.white70,
-                        size: 16,
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: Colors.white70,
+                      size: 16,
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
         const SizedBox(width: 10),
-        _CircleHeaderBtn(
+        MyWaveCircleIconButton(
           icon: Icons.more_horiz_rounded,
-          label: 'Track options',
+          semanticLabel: 'Track options',
           onTap: onOpenTrackMenu,
+          backgroundColor: Colors.black.withValues(alpha: 0.28),
+          iconColor: Colors.white,
         ),
       ],
     );
   }
 }
 
-class _CircleHeaderBtn extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _CircleHeaderBtn({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.28),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: Colors.white, size: 22),
-        ),
-      ),
-    );
-  }
-}
-
-/// Interactive horizontal progress scrubber with 8->14px grab thumb & preview timestamp.
+/// Interactive custom progress scrubber replacing Material Slider.
 class PlayerScrubber extends StatefulWidget {
   final Duration position;
   final Duration duration;
@@ -162,33 +134,26 @@ class _PlayerScrubberState extends State<PlayerScrubber> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 4,
-            thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: _dragMs != null ? 7 : 4.5,
-            ),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-            activeTrackColor: mw.playerAccent,
-            inactiveTrackColor: Colors.white.withValues(alpha: 0.2),
-            thumbColor: Colors.white,
-          ),
-          child: Slider(
-            value: currentMs,
-            min: 0,
-            max: totalMs.toDouble(),
-            onChangeStart: (v) => setState(() => _dragMs = v),
-            onChanged: (v) => setState(() => _dragMs = v),
-            onChangeEnd: (v) {
-              setState(() => _dragMs = null);
-              context.read<AudioPlayerBloc>().add(
-                SeekEvent(Duration(milliseconds: v.round())),
-              );
-            },
-          ),
+        MyWaveSlider(
+          value: currentMs,
+          min: 0,
+          max: totalMs.toDouble(),
+          activeColor: mw.playerAccent,
+          inactiveColor: Colors.white.withValues(alpha: 0.2),
+          thumbColor: Colors.white,
+          trackHeight: 4,
+          semanticLabel: 'Playback position',
+          onChangeStart: (v) => setState(() => _dragMs = v),
+          onChanged: (v) => setState(() => _dragMs = v),
+          onChangeEnd: (v) {
+            setState(() => _dragMs = null);
+            context.read<AudioPlayerBloc>().add(
+              SeekEvent(Duration(milliseconds: v.round())),
+            );
+          },
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 2),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -253,7 +218,8 @@ class _PlayerWaveformScrubberState extends State<PlayerWaveformScrubber> {
   Widget build(BuildContext context) {
     final mw = context.mw;
     final totalMs = math.max(1, widget.duration.inMilliseconds);
-    final fraction = _dragFraction ??
+    final fraction =
+        _dragFraction ??
         (widget.position.inMilliseconds / totalMs).clamp(0.0, 1.0);
     final displayPos = Duration(milliseconds: (totalMs * fraction).round());
 
@@ -352,13 +318,16 @@ class _WaveformBarPainter extends CustomPainter {
       final h = (size.height * 0.86 * (0.22 + 0.78 * hash) * envelope)
           .clamp(4.0, size.height);
       final rect = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(x + barW / 2, midY), width: barW, height: h),
+        Rect.fromCenter(
+          center: Offset(x + barW / 2, midY),
+          width: barW,
+          height: h,
+        ),
         const Radius.circular(2),
       );
       canvas.drawRRect(rect, x <= playheadX ? activePaint : inactivePaint);
     }
 
-    // Playhead cursor line
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
@@ -398,100 +367,90 @@ class PlayerTransportRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        IconButton(
-          tooltip: 'Repeat mode',
-          onPressed: () =>
-              context.read<AudioPlayerBloc>().add(ToggleRepeatEvent()),
-          icon: Icon(
-            state.repeatMode == RepeatMode.one
-                ? Icons.repeat_one_rounded
-                : Icons.repeat_rounded,
-            color: state.isRepeatEnabled ? mw.playerAccent : Colors.white70,
-            size: 23,
-          ),
+        MyWaveCircleIconButton(
+          icon: state.repeatMode == RepeatMode.one
+              ? Icons.repeat_one_rounded
+              : Icons.repeat_rounded,
+          semanticLabel: 'Repeat mode',
+          iconColor: state.isRepeatEnabled ? mw.playerAccent : Colors.white70,
+          iconSize: 23,
+          onTap: () => context.read<AudioPlayerBloc>().add(ToggleRepeatEvent()),
         ),
-        IconButton(
-          tooltip: 'Previous track',
-          onPressed: () =>
+        MyWaveCircleIconButton(
+          icon: Icons.skip_previous_rounded,
+          semanticLabel: 'Previous track',
+          iconColor: Colors.white,
+          iconSize: 32,
+          onTap: () =>
               context.read<AudioPlayerBloc>().add(SkipToPreviousEvent()),
-          icon: const Icon(
-            Icons.skip_previous_rounded,
-            color: Colors.white,
-            size: 32,
-          ),
         ),
-        Semantics(
-          button: true,
-          label: state.isPlaying ? 'Pause' : 'Play',
-          child: GestureDetector(
-            key: const Key('player_play_pause_button'),
-            onTap: () => context.read<AudioPlayerBloc>().add(
-              state.isPlaying ? PauseEvent() : ResumeEvent(),
-            ),
-            child: Container(
-              width: 66,
-              height: 66,
-              decoration: BoxDecoration(
-                color: mw.playerAccent,
-                shape: BoxShape.circle,
-              ),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                transitionBuilder: (child, anim) => FadeTransition(
-                  opacity: anim,
-                  child: ScaleTransition(
-                    scale: Tween<double>(begin: 0.92, end: 1.0).animate(anim),
-                    child: child,
-                  ),
-                ),
-                child: Icon(
-                  state.isPlaying
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded,
-                  key: ValueKey(state.isPlaying),
-                  color: mw.playerOnAccent,
-                  size: 34,
-                ),
-              ),
-            ),
+        MyWavePressable(
+          key: const Key('player_play_pause_button'),
+          onTap: () => context.read<AudioPlayerBloc>().add(
+            state.isPlaying ? PauseEvent() : ResumeEvent(),
           ),
-        ),
-        IconButton(
-          tooltip: 'Next track',
-          onPressed: () =>
-              context.read<AudioPlayerBloc>().add(SkipToNextEvent()),
-          icon: const Icon(
-            Icons.skip_next_rounded,
-            color: Colors.white,
-            size: 32,
-          ),
-        ),
-        InkWell(
-          key: const Key('player_lyrics_toggle'),
-          onTap: onToggleLyrics,
-          customBorder: const CircleBorder(),
+          borderRadius: MyWaveRadius.allPill,
+          pressScale: 0.92,
+          enableHoverFill: false,
+          semanticLabel: state.isPlaying ? 'Pause' : 'Play',
           child: Container(
-            width: 44,
-            height: 44,
+            width: 66,
+            height: 66,
             decoration: BoxDecoration(
-              color: lyricsHighlighted
-                  ? Colors.white.withValues(alpha: 0.16)
-                  : Colors.transparent,
+              color: mw.playerAccent,
               shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: mw.playerAccent.withValues(alpha: 0.28),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
-            child: Icon(
-              Icons.chat_bubble_outline_rounded,
-              color: lyricsHighlighted ? mw.playerAccent : Colors.white70,
-              size: 21,
+            child: AnimatedSwitcher(
+              duration: MyWaveMotion.resolve(context, MyWaveMotion.micro),
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.88, end: 1.0).animate(anim),
+                  child: child,
+                ),
+              ),
+              child: Icon(
+                state.isPlaying
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded,
+                key: ValueKey(state.isPlaying),
+                color: mw.playerOnAccent,
+                size: 34,
+              ),
             ),
           ),
+        ),
+        MyWaveCircleIconButton(
+          icon: Icons.skip_next_rounded,
+          semanticLabel: 'Next track',
+          iconColor: Colors.white,
+          iconSize: 32,
+          onTap: () => context.read<AudioPlayerBloc>().add(SkipToNextEvent()),
+        ),
+        MyWaveCircleIconButton(
+          key: const Key('player_lyrics_toggle'),
+          icon: Icons.chat_bubble_outline_rounded,
+          semanticLabel: 'Toggle lyrics',
+          iconColor: lyricsHighlighted ? mw.playerAccent : Colors.white70,
+          backgroundColor: lyricsHighlighted
+              ? Colors.white.withValues(alpha: 0.16)
+              : Colors.transparent,
+          iconSize: 21,
+          onTap: onToggleLyrics,
         ),
       ],
     );
   }
 }
 
-/// Compact standalone volume slider used in Desktop player control panels.
+/// Compact standalone custom volume slider used in Desktop player control panels.
 class PlayerVolumeControl extends StatelessWidget {
   final double volume;
   final double sliderWidth;
@@ -509,25 +468,20 @@ class PlayerVolumeControl extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         const Icon(Icons.volume_up_rounded, color: Colors.white70, size: 19),
-        const SizedBox(width: 4),
+        const SizedBox(width: 8),
         SizedBox(
           width: sliderWidth,
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3.5,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4.5),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
-              activeTrackColor: mw.playerAccent,
-              inactiveTrackColor: Colors.white24,
-              thumbColor: Colors.white,
-            ),
-            child: Slider(
-              value: volume.clamp(0.0, 1.0),
-              min: 0,
-              max: 1,
-              onChanged: (v) =>
-                  context.read<AudioPlayerBloc>().add(SetVolumeEvent(v)),
-            ),
+          child: MyWaveSlider(
+            value: volume.clamp(0.0, 1.0),
+            min: 0,
+            max: 1,
+            trackHeight: 3.5,
+            activeColor: mw.playerAccent,
+            inactiveColor: Colors.white24,
+            thumbColor: Colors.white,
+            semanticLabel: 'Volume',
+            onChanged: (v) =>
+                context.read<AudioPlayerBloc>().add(SetVolumeEvent(v)),
           ),
         ),
       ],
@@ -545,30 +499,25 @@ class PlayerVolumeFavoriteRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final mw = context.mw;
     final track = state.currentTrack;
-    final isFav = track != null &&
-        context.watch<AppSettingsCubit>().isFavorite(track.id);
+    final isFav =
+        track != null && context.watch<AppSettingsCubit>().isFavorite(track.id);
 
     return Row(
       children: [
         const Icon(Icons.volume_up_rounded, color: Colors.white70, size: 20),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3.5,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-              activeTrackColor: mw.playerAccent,
-              inactiveTrackColor: Colors.white24,
-              thumbColor: Colors.white,
-            ),
-            child: Slider(
-              value: state.volume,
-              min: 0,
-              max: 1,
-              onChanged: (v) =>
-                  context.read<AudioPlayerBloc>().add(SetVolumeEvent(v)),
-            ),
+          child: MyWaveSlider(
+            value: state.volume,
+            min: 0,
+            max: 1,
+            trackHeight: 3.5,
+            activeColor: mw.playerAccent,
+            inactiveColor: Colors.white24,
+            thumbColor: Colors.white,
+            semanticLabel: 'Volume',
+            onChanged: (v) =>
+                context.read<AudioPlayerBloc>().add(SetVolumeEvent(v)),
           ),
         ),
         const SizedBox(width: 8),
@@ -591,19 +540,29 @@ class PlayerFavoriteHeart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mw = context.mw;
-    return IconButton(
-      tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
-      onPressed: trackId == null
+    return MyWavePressable(
+      onTap: trackId == null
           ? null
           : () => context.read<AppSettingsCubit>().toggleFavorite(trackId!),
-      icon: AnimatedScale(
-        scale: isFavorite ? 1.12 : 1.0,
-        duration: const Duration(milliseconds: 180),
-        curve: const Cubic(0.2, 0, 0, 1),
-        child: Icon(
-          isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          color: isFavorite ? mw.playerAccent : Colors.white,
-          size: 24,
+      borderRadius: MyWaveRadius.allPill,
+      pressScale: 0.88,
+      semanticLabel: isFavorite ? 'Remove from favorites' : 'Add to favorites',
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Center(
+          child: AnimatedScale(
+            scale: isFavorite ? 1.14 : 1.0,
+            duration: MyWaveMotion.resolve(context, MyWaveMotion.micro),
+            curve: MyWaveMotion.easeOutFluid,
+            child: Icon(
+              isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              color: isFavorite ? mw.playerAccent : Colors.white,
+              size: 24,
+            ),
+          ),
         ),
       ),
     );

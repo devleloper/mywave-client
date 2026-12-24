@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import '../../../../domain/entities/app_settings.dart';
+import '../../../../domain/entities/lyrics.dart';
 import '../../../../domain/entities/playback_context.dart';
 import '../../../../domain/entities/track.dart';
 
@@ -93,4 +94,16 @@ class VolumeChangedInternalEvent extends AudioPlayerEvent {
 class ActualFormatChangedInternalEvent extends AudioPlayerEvent {
   final ActualStreamFormat format;
   const ActualFormatChangedInternalEvent(this.format);
+}
+
+class LyricsLoadedInternalEvent extends AudioPlayerEvent {
+  final String trackId;
+  final int requestSeq;
+  final Lyrics? lyrics;
+
+  const LyricsLoadedInternalEvent({
+    required this.trackId,
+    required this.requestSeq,
+    required this.lyrics,
+  });
 }

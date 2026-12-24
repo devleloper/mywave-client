@@ -5,7 +5,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/theme/mywave_tokens.dart';
-import '../../../../domain/entities/playback_context.dart';
 import '../../../../domain/entities/track.dart';
 import '../../../core/bloc/app_settings_cubit.dart';
 import '../../../widgets/ambient_scaffold.dart';
@@ -1006,6 +1005,9 @@ class _CinemaPlayerSceneState extends State<CinemaPlayerScene>
 // ── 02 · Vinyl ────────────────────────────────────────────────────────────────
 
 class VinylPlayerScene extends StatefulWidget {
+  /// Calm atmospheric vinyl rotation: 15 seconds per full 360° revolution.
+  static const double secondsPerRevolution = 15.0;
+
   final AudioPlayerState state;
   final VoidCallback onToggleLyrics;
 
@@ -1022,9 +1024,11 @@ class VinylPlayerScene extends StatefulWidget {
 class _VinylPlayerSceneState extends State<VinylPlayerScene>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ticker;
-  double _angle = 0.0;
-  double _speed = 0.0; // 0..1 (1 = 1 rev / 1.8s)
+  final ValueNotifier<double> _angleNotifier = ValueNotifier<double>(0.0);
+  double _speed = 0.0; // 0..1 linear angular velocity multiplier
   Duration _lastElapsed = Duration.zero;
+  bool _reduceMotion = false;
+  bool _tickerEnabled = true;
 
   @override
   void initState() {
@@ -1032,48 +1036,78 @@ class _VinylPlayerSceneState extends State<VinylPlayerScene>
     _speed = widget.state.isPlaying ? 1.0 : 0.0;
     _ticker = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 10),
+      duration: const Duration(seconds: 60),
     )..addListener(_onTick);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncTickerState();
+  }
+
+  void _syncTickerState() {
+    if (_reduceMotion || !_tickerEnabled) {
+      if (_ticker.isAnimating) {
+        _ticker.stop();
+      }
+      return;
+    }
     if (widget.state.isPlaying) {
-      _ticker.repeat();
+      if (!_ticker.isAnimating) {
+        _lastElapsed = Duration.zero;
+        _ticker.repeat();
+      }
+    } else if (_speed > 0.001) {
+      if (!_ticker.isAnimating) {
+        _lastElapsed = Duration.zero;
+        _ticker.repeat();
+      }
+    } else if (_ticker.isAnimating) {
+      _ticker.stop();
     }
   }
 
   void _onTick() {
+    if (_reduceMotion || !_tickerEnabled) {
+      _ticker.stop();
+      return;
+    }
     final now = _ticker.lastElapsedDuration ?? Duration.zero;
     final dtSec =
         ((now - _lastElapsed).inMicroseconds / 1e6).clamp(0.0, 0.05);
     _lastElapsed = now;
 
-    // 420ms spin-up, 320ms brake preserving angle
+    // Gentle 750ms spin-up and 950ms coast-to-stop deceleration preserving current angle.
     if (widget.state.isPlaying) {
-      _speed = (_speed + dtSec / 0.42).clamp(0.0, 1.0);
+      _speed = (_speed + dtSec / 0.75).clamp(0.0, 1.0);
     } else {
-      _speed = (_speed - dtSec / 0.32).clamp(0.0, 1.0);
+      _speed = (_speed - dtSec / 0.95).clamp(0.0, 1.0);
       if (_speed <= 0.001) {
+        _speed = 0.0;
         _ticker.stop();
         return;
       }
     }
-    _angle = (_angle + dtSec * (2 * math.pi / 1.8) * _speed) % (2 * math.pi);
-    setState(() {});
+    const omega = 2 * math.pi / VinylPlayerScene.secondsPerRevolution;
+    _angleNotifier.value =
+        (_angleNotifier.value + dtSec * omega * _speed) % (2 * math.pi);
   }
 
   @override
   void didUpdateWidget(covariant VinylPlayerScene oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.state.isPlaying && !_ticker.isAnimating) {
-      _lastElapsed = Duration.zero;
-      _ticker.repeat();
-    } else if (!widget.state.isPlaying && _speed > 0 && !_ticker.isAnimating) {
-      _lastElapsed = Duration.zero;
-      _ticker.repeat();
+    if (oldWidget.state.isPlaying != widget.state.isPlaying) {
+      _syncTickerState();
     }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _angleNotifier.dispose();
     super.dispose();
   }
 
@@ -1111,12 +1145,15 @@ class _VinylPlayerSceneState extends State<VinylPlayerScene>
                             Positioned(
                               left: sleeveSize * 0.42,
                               child: RepaintBoundary(
-                                child: _FigmaVinylRecord(
-                                  size: discSize,
-                                  trackId: track.id,
-                                  coverUrl: track.album?.coverUrl,
-                                  angle: _angle,
-                                  reduceMotion: reduce,
+                                child: ValueListenableBuilder<double>(
+                                  valueListenable: _angleNotifier,
+                                  builder: (_, angle, _) => _FigmaVinylRecord(
+                                    size: discSize,
+                                    trackId: track.id,
+                                    coverUrl: track.album?.coverUrl,
+                                    angle: angle,
+                                    reduceMotion: reduce,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1216,12 +1253,15 @@ class _VinylPlayerSceneState extends State<VinylPlayerScene>
                   final discSize =
                       math.min(box.maxWidth, box.maxHeight).clamp(180.0, 320.0);
                   return RepaintBoundary(
-                    child: _FigmaVinylRecord(
-                      size: discSize,
-                      trackId: track.id,
-                      coverUrl: track.album?.coverUrl,
-                      angle: _angle,
-                      reduceMotion: reduce,
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _angleNotifier,
+                      builder: (_, angle, _) => _FigmaVinylRecord(
+                        size: discSize,
+                        trackId: track.id,
+                        coverUrl: track.album?.coverUrl,
+                        angle: angle,
+                        reduceMotion: reduce,
+                      ),
                     ),
                   );
                 },
@@ -1323,451 +1363,6 @@ class _VinylSheenPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-// ── 03 · Live Lyrics ──────────────────────────────────────────────────────────
-
-class ParsedLyricLine {
-  final Duration timestamp;
-  final String text;
-  const ParsedLyricLine(this.timestamp, this.text);
-}
-
-List<ParsedLyricLine> parseSyncedLrc(String raw) {
-  final regex = RegExp(r'\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)');
-  final out = <ParsedLyricLine>[];
-  for (final line in raw.split('\n')) {
-    final m = regex.firstMatch(line.trim());
-    if (m != null) {
-      final min = int.parse(m.group(1)!);
-      final sec = int.parse(m.group(2)!);
-      final fracRaw = m.group(3) ?? '0';
-      final ms = fracRaw.length == 2
-          ? int.parse(fracRaw) * 10
-          : (fracRaw.length == 1
-              ? int.parse(fracRaw) * 100
-              : int.parse(fracRaw));
-      final text = m.group(4)!.trim();
-      if (text.isNotEmpty) {
-        out.add(
-          ParsedLyricLine(
-            Duration(minutes: min, seconds: sec, milliseconds: ms),
-            text,
-          ),
-        );
-      }
-    }
-  }
-  out.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-  return out;
-}
-
-class LiveLyricsPlayerScene extends StatefulWidget {
-  final AudioPlayerState state;
-  final VoidCallback onToggleLyrics;
-
-  const LiveLyricsPlayerScene({
-    super.key,
-    required this.state,
-    required this.onToggleLyrics,
-  });
-
-  @override
-  State<LiveLyricsPlayerScene> createState() => _LiveLyricsPlayerSceneState();
-}
-
-class _LiveLyricsPlayerSceneState extends State<LiveLyricsPlayerScene> {
-  final ScrollController _scrollController = ScrollController();
-  bool _manualScroll = false;
-  int _lastActiveIndex = -1;
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  int _findActiveIndex(List<ParsedLyricLine> lines, Duration pos) {
-    var active = 0;
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i].timestamp <= pos) {
-        active = i;
-      } else {
-        break;
-      }
-    }
-    return active;
-  }
-
-  void _scrollToIndex(int index) {
-    if (!_scrollController.hasClients) return;
-    final target = (index * 72.0 - 110.0).clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
-    );
-    _scrollController.animateTo(
-      target,
-      duration: const Duration(milliseconds: 280),
-      curve: const Cubic(0.2, 0, 0, 1),
-    );
-  }
-
-  Widget _buildLyricsContent(
-    BuildContext context, {
-    required Track track,
-    required List<ParsedLyricLine> syncedLines,
-    required List<String> plainLines,
-    required int activeIdx,
-    required bool isDesktop,
-  }) {
-    final mw = context.mw;
-    if (widget.state.isLoadingLyrics) {
-      return Center(child: CircularProgressIndicator(color: mw.playerAccent));
-    }
-    if (syncedLines.isNotEmpty) {
-      return Stack(
-        children: [
-          NotificationListener<UserScrollNotification>(
-            onNotification: (_) {
-              if (!_manualScroll) setState(() => _manualScroll = true);
-              return false;
-            },
-            child: ListView.builder(
-              controller: _scrollController,
-              padding: const EdgeInsets.symmetric(vertical: 32),
-              itemCount: syncedLines.length,
-              itemBuilder: (_, idx) {
-                final line = syncedLines[idx];
-                final isCurrent = idx == activeIdx;
-                final dist = (idx - activeIdx).abs();
-                return InkWell(
-                  onTap: () {
-                    setState(() => _manualScroll = false);
-                    context.read<AudioPlayerBloc>().add(
-                      SeekEvent(line.timestamp),
-                    );
-                  },
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      vertical: isDesktop ? 14 : 11,
-                    ),
-                    child: AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 180),
-                      style: TextStyle(
-                        fontSize: isCurrent
-                            ? (isDesktop ? 40 : 25)
-                            : (isDesktop ? 26 : 19),
-                        fontWeight: isCurrent
-                            ? FontWeight.w800
-                            : FontWeight.w700,
-                        height: 1.22,
-                        letterSpacing: isCurrent ? -0.8 : -0.3,
-                        color: isCurrent
-                            ? Colors.white
-                            : (dist == 1
-                                ? Colors.white.withValues(alpha: 0.68)
-                                : Colors.white.withValues(alpha: 0.34)),
-                      ),
-                      child: Text(line.text),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          if (_manualScroll)
-            Positioned(
-              right: 0,
-              bottom: 8,
-              child: FilledButton.tonal(
-                onPressed: () {
-                  setState(() => _manualScroll = false);
-                  if (activeIdx >= 0) _scrollToIndex(activeIdx);
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: mw.playerAccent,
-                  foregroundColor: mw.playerOnAccent,
-                ),
-                child: const Text('Back to current line'),
-              ),
-            ),
-        ],
-      );
-    }
-    if (plainLines.isNotEmpty) {
-      return ListView.builder(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        itemCount: plainLines.length,
-        itemBuilder: (_, i) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            plainLines[i],
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.84),
-              fontSize: isDesktop ? 22 : 18,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      );
-    }
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!isDesktop) ...[
-            MyWaveCoverArtwork(
-              url: track.album?.coverUrl,
-              width: 140,
-              height: 140,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            const SizedBox(height: 16),
-          ],
-          Text(
-            'No lyrics available for this track',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.72),
-              fontSize: isDesktop ? 20 : 15,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final track = widget.state.currentTrack!;
-    final mw = context.mw;
-    final isFav = context.watch<AppSettingsCubit>().isFavorite(track.id);
-    final lyrics = widget.state.currentLyrics;
-    final syncedLines = (lyrics?.synced != null && lyrics!.synced!.isNotEmpty)
-        ? parseSyncedLrc(lyrics.synced!)
-        : const <ParsedLyricLine>[];
-    final plainLines = (lyrics?.plain != null && lyrics!.plain!.isNotEmpty)
-        ? lyrics.plain!.split('\n').where((l) => l.trim().isNotEmpty).toList()
-        : const <String>[];
-
-    final activeIdx = syncedLines.isNotEmpty
-        ? _findActiveIndex(syncedLines, widget.state.position)
-        : -1;
-
-    if (activeIdx >= 0 && activeIdx != _lastActiveIndex && !_manualScroll) {
-      _lastActiveIndex = activeIdx;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_manualScroll) _scrollToIndex(activeIdx);
-      });
-    }
-
-    if (_isDesktopStage(context)) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(72, 108, 72, 36),
-        child: Column(
-          children: [
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 360,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        MyWaveCoverArtwork(
-                          url: track.album?.coverUrl,
-                          width: 340,
-                          height: 340,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        const SizedBox(height: 22),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    track.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    track.artist?.name ?? 'Unknown Artist',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.72,
-                                      ),
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            PlayerFavoriteHeart(
-                              trackId: track.id,
-                              isFavorite: isFav,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 72),
-                  Expanded(
-                    child: _buildLyricsContent(
-                      context,
-                      track: track,
-                      syncedLines: syncedLines,
-                      plainLines: plainLines,
-                      activeIdx: activeIdx,
-                      isDesktop: true,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            PlayerScrubber(
-              position: widget.state.position,
-              duration: widget.state.duration,
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      EqualizerBarsIcon(color: mw.playerAccent, size: 13),
-                      const SizedBox(width: 8),
-                      Text(
-                        syncedLines.isNotEmpty ? 'Synced lyrics' : 'Lyrics',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(
-                  width: 360,
-                  child: PlayerTransportRow(
-                    state: widget.state,
-                    lyricsHighlighted: true,
-                    onToggleLyrics: widget.onToggleLyrics,
-                  ),
-                ),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: PlayerVolumeControl(
-                      volume: widget.state.volume,
-                      sliderWidth: 150,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 68, 22, 20),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              MyWaveCoverArtwork(
-                url: track.album?.coverUrl,
-                width: 52,
-                height: 52,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      track.artist?.name ?? 'Unknown Artist',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              PlayerFavoriteHeart(trackId: track.id, isFavorite: isFav),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: _buildLyricsContent(
-              context,
-              track: track,
-              syncedLines: syncedLines,
-              plainLines: plainLines,
-              activeIdx: activeIdx,
-              isDesktop: false,
-            ),
-          ),
-          const SizedBox(height: 12),
-          PlayerScrubber(
-            position: widget.state.position,
-            duration: widget.state.duration,
-          ),
-          const SizedBox(height: 14),
-          PlayerTransportRow(
-            state: widget.state,
-            lyricsHighlighted: true,
-            onToggleLyrics: widget.onToggleLyrics,
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              EqualizerBarsIcon(color: mw.playerAccent, size: 12),
-              const SizedBox(width: 8),
-              Text(
-                syncedLines.isNotEmpty ? 'Synced lyrics' : 'Lyrics',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.65),
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ── 04 · Tides ────────────────────────────────────────────────────────────────
@@ -2369,644 +1964,6 @@ class _CassettePlayerSceneState extends State<CassettePlayerScene>
   }
 }
 
-// ── 06 · Halo ─────────────────────────────────────────────────────────────────
-
-class HaloPlayerScene extends StatefulWidget {
-  final AudioPlayerState state;
-  final VoidCallback onToggleLyrics;
-
-  const HaloPlayerScene({
-    super.key,
-    required this.state,
-    required this.onToggleLyrics,
-  });
-
-  @override
-  State<HaloPlayerScene> createState() => _HaloPlayerSceneState();
-}
-
-class _HaloPlayerSceneState extends State<HaloPlayerScene>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _expandController;
-
-  @override
-  void initState() {
-    super.initState();
-    _expandController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-      value: widget.state.isPlaying ? 1.0 : 0.25,
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant HaloPlayerScene oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.state.isPlaying != widget.state.isPlaying) {
-      if (widget.state.isPlaying) {
-        _expandController.animateTo(
-          1.0,
-          duration: const Duration(milliseconds: 120),
-        );
-      } else {
-        _expandController.animateTo(
-          0.25,
-          duration: const Duration(milliseconds: 220),
-        );
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _expandController.dispose();
-    super.dispose();
-  }
-
-  Widget _buildHaloVisual(Track track, double ringSize, double progress) {
-    final mw = context.mw;
-    final artSize = ringSize * 0.56;
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _expandController,
-        builder: (_, child) {
-          return CustomPaint(
-            size: Size.square(ringSize),
-            painter: _HaloRingPainter(
-              progress: progress,
-              amplitude: _expandController.value,
-              accent: mw.playerAccent,
-              secondary: const Color(0xFF8D98F8),
-              seed: track.id.hashCode,
-            ),
-            child: SizedBox(
-              width: ringSize,
-              height: ringSize,
-              child: Center(child: child),
-            ),
-          );
-        },
-        child: MyWaveCoverArtwork(
-          url: track.album?.coverUrl,
-          width: artSize,
-          height: artSize,
-          circular: true,
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final track = widget.state.currentTrack!;
-    final isFav = context.watch<AppSettingsCubit>().isFavorite(track.id);
-    final totalMs = math.max(1, widget.state.duration.inMilliseconds);
-    final progress =
-        (widget.state.position.inMilliseconds / totalMs).clamp(0.0, 1.0);
-
-    if (_isDesktopStage(context)) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(64, 100, 72, 40),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 11,
-              child: LayoutBuilder(
-                builder: (_, box) {
-                  final ringSize = math
-                      .min(box.maxWidth, box.maxHeight)
-                      .clamp(320.0, 520.0);
-                  return Center(
-                    child: _buildHaloVisual(track, ringSize, progress),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(width: 56),
-            Expanded(
-              flex: 9,
-              child: _DesktopControlColumn(
-                eyebrow: 'NOW PLAYING',
-                track: track,
-                state: widget.state,
-                isFav: isFav,
-                onToggleLyrics: widget.onToggleLyrics,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 68, 22, 20),
-      child: Column(
-        children: [
-          Expanded(
-            child: Center(child: _buildHaloVisual(track, 310, progress)),
-          ),
-          Text(
-            track.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          Text(
-            track.artist?.name ?? 'Unknown Artist',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.72),
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 16),
-          PlayerScrubber(
-            position: widget.state.position,
-            duration: widget.state.duration,
-          ),
-          const SizedBox(height: 14),
-          PlayerTransportRow(
-            state: widget.state,
-            lyricsHighlighted: false,
-            onToggleLyrics: widget.onToggleLyrics,
-          ),
-          const SizedBox(height: 10),
-          PlayerVolumeFavoriteRow(state: widget.state),
-        ],
-      ),
-    );
-  }
-}
-
-class _HaloRingPainter extends CustomPainter {
-  final double progress;
-  final double amplitude;
-  final Color accent;
-  final Color secondary;
-  final int seed;
-
-  _HaloRingPainter({
-    required this.progress,
-    required this.amplitude,
-    required this.accent,
-    required this.secondary,
-    required this.seed,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final innerR = size.shortestSide * 0.34;
-    final maxBarLen = size.shortestSide * 0.14;
-
-    // 96 radial bars (static decorative halo when no real FFT signal is provided)
-    const count = 96;
-    for (var i = 0; i < count; i++) {
-      final a = -math.pi / 2 + (i / count) * 2 * math.pi;
-      final profile =
-          0.25 + 0.75 * (0.5 + 0.5 * math.sin(i * 0.42 + (seed % 19)));
-      final barLen = (8.0 + maxBarLen * profile * amplitude);
-      final isPassed = (i / count) <= progress;
-      final paint = Paint()
-        ..color =
-            (isPassed ? accent : secondary).withValues(alpha: isPassed ? 0.92 : 0.55)
-        ..strokeWidth = (size.shortestSide * 0.0068).clamp(2.0, 3.2)
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        Offset(c.dx + math.cos(a) * innerR, c.dy + math.sin(a) * innerR),
-        Offset(
-          c.dx + math.cos(a) * (innerR + barLen),
-          c.dy + math.sin(a) * (innerR + barLen),
-        ),
-        paint,
-      );
-    }
-
-    // Circular progress track & active arc with playhead dot
-    canvas.drawCircle(
-      c,
-      innerR - 6,
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.14)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6,
-    );
-    final sweep = progress * 2 * math.pi;
-    canvas.drawArc(
-      Rect.fromCircle(center: c, radius: innerR - 6),
-      -math.pi / 2,
-      sweep,
-      false,
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.92)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0
-        ..strokeCap = StrokeCap.round,
-    );
-    final dotAngle = -math.pi / 2 + sweep;
-    canvas.drawCircle(
-      Offset(
-        c.dx + math.cos(dotAngle) * (innerR - 6),
-        c.dy + math.sin(dotAngle) * (innerR - 6),
-      ),
-      5.0,
-      Paint()..color = Colors.white,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _HaloRingPainter old) =>
-      old.progress != progress || old.amplitude != amplitude || old.seed != seed;
-}
-
-// ── 07 · Studio ───────────────────────────────────────────────────────────────
-
-class StudioPlayerScene extends StatelessWidget {
-  final AudioPlayerState state;
-  final VoidCallback onToggleLyrics;
-
-  const StudioPlayerScene({
-    super.key,
-    required this.state,
-    required this.onToggleLyrics,
-  });
-
-  Widget _buildEqPanel(BuildContext context, Track track, {double height = 132}) {
-    final mw = context.mw;
-    return RepaintBoundary(
-      child: Container(
-        height: height,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.36),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-        child: Column(
-          children: [
-            Expanded(
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: _StudioEqPainter(
-                  accent: mw.playerAccent,
-                  seed: track.id.hashCode,
-                  active: state.isPlaying,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('60', style: TextStyle(color: Colors.white54, fontSize: 10)),
-                Text('250', style: TextStyle(color: Colors.white54, fontSize: 10)),
-                Text('1K', style: TextStyle(color: Colors.white54, fontSize: 10)),
-                Text('4K', style: TextStyle(color: Colors.white54, fontSize: 10)),
-                Text('16K', style: TextStyle(color: Colors.white54, fontSize: 10)),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQueueList(BuildContext context, List<Track> upcoming) {
-    return Material(
-      type: MaterialType.transparency,
-      child: ListView.builder(
-        padding: EdgeInsets.zero,
-        itemCount: upcoming.length,
-        itemBuilder: (_, idx) {
-          final tr = upcoming[idx];
-          return ListTile(
-          dense: false,
-          contentPadding: const EdgeInsets.symmetric(vertical: 4),
-          leading: MyWaveCoverArtwork(
-            url: tr.album?.coverUrl,
-            width: 44,
-            height: 44,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          title: Text(
-            tr.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-            ),
-          ),
-          subtitle: Text(
-            tr.artist?.name ?? '',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.62),
-              fontSize: 13,
-            ),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                formatDuration(Duration(seconds: tr.durationSeconds)),
-                style: const TextStyle(color: Colors.white60, fontSize: 12),
-              ),
-              const SizedBox(width: 10),
-              const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
-            ],
-          ),
-          onTap: () => context.read<AudioPlayerBloc>().add(
-            PlayTrackEvent(
-              track: tr,
-              initialQueue: state.queue,
-              context: state.context ??
-                  const PlaybackContext(
-                    type: PlaybackContextType.chart,
-                    id: 'studio_queue',
-                  ),
-            ),
-          ),
-        );
-      },
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final track = state.currentTrack!;
-    final mw = context.mw;
-    final isFav = context.watch<AppSettingsCubit>().isFavorite(track.id);
-    final upcoming = state.queue
-        .where((t) => t.id != track.id)
-        .take(8)
-        .toList();
-
-    if (_isDesktopStage(context)) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(64, 108, 64, 44),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              flex: 10,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      MyWaveCoverArtwork(
-                        url: track.album?.coverUrl,
-                        width: 144,
-                        height: 144,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      const SizedBox(width: 24),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'NOW PLAYING',
-                              style: TextStyle(
-                                color: mw.playerAccent,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.4,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              track.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 34,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.9,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              track.artist?.name ?? 'Unknown Artist',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.72),
-                                fontSize: 17,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 30),
-                  _buildEqPanel(context, track, height: 170),
-                  const SizedBox(height: 24),
-                  PlayerScrubber(
-                    position: state.position,
-                    duration: state.duration,
-                  ),
-                  const SizedBox(height: 22),
-                  PlayerTransportRow(
-                    state: state,
-                    lyricsHighlighted: false,
-                    onToggleLyrics: onToggleLyrics,
-                  ),
-                  const SizedBox(height: 22),
-                  Center(
-                    child: PlayerVolumeControl(
-                      volume: state.volume,
-                      sliderWidth: 168,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 56),
-            Expanded(
-              flex: 9,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.28),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
-                ),
-                padding: const EdgeInsets.fromLTRB(26, 22, 26, 20),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Up next',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        PlayerFavoriteHeart(
-                          trackId: track.id,
-                          isFavorite: isFav,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Expanded(child: _buildQueueList(context, upcoming)),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 68, 22, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              MyWaveCoverArtwork(
-                url: track.album?.coverUrl,
-                width: 82,
-                height: 82,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'NOW PLAYING',
-                      style: TextStyle(
-                        color: mw.playerAccent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      track.artist?.name ?? 'Unknown Artist',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          _buildEqPanel(context, track),
-          const SizedBox(height: 14),
-          PlayerScrubber(position: state.position, duration: state.duration),
-          const SizedBox(height: 10),
-          PlayerTransportRow(
-            state: state,
-            lyricsHighlighted: false,
-            onToggleLyrics: onToggleLyrics,
-          ),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Up next',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              PlayerFavoriteHeart(trackId: track.id, isFavorite: isFav),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Expanded(child: _buildQueueList(context, upcoming)),
-        ],
-      ),
-    );
-  }
-}
-
-class _StudioEqPainter extends CustomPainter {
-  final Color accent;
-  final int seed;
-  final bool active;
-
-  _StudioEqPainter({
-    required this.accent,
-    required this.seed,
-    required this.active,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bars = size.width > 420 ? 44 : 32;
-    final step = size.width / bars;
-    final barW = math.max(3.0, step * 0.56);
-    for (var i = 0; i < bars; i++) {
-      final level = active
-          ? (0.25 + 0.7 * (0.5 + 0.5 * math.sin(i * 0.85 + (seed % 17))))
-          : 0.14;
-      final h = size.height * level;
-      final x = i * step + (step - barW) / 2;
-      final rect = Rect.fromLTWH(x, size.height - h, barW, h);
-      final grad = LinearGradient(
-        begin: Alignment.bottomCenter,
-        end: Alignment.topCenter,
-        colors: [accent.withValues(alpha: 0.35), accent],
-      ).createShader(rect);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(2)),
-        Paint()..shader = grad,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            x,
-            (size.height - h - 5).clamp(0.0, size.height - 2),
-            barW,
-            2.2,
-          ),
-          const Radius.circular(1),
-        ),
-        Paint()..color = Colors.white.withValues(alpha: 0.85),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _StudioEqPainter old) =>
-      old.active != active || old.seed != seed;
-}
-
 // ── 08 · Prism ────────────────────────────────────────────────────────────────
 
 class PrismPlayerScene extends StatefulWidget {
@@ -3275,269 +2232,6 @@ class _FlutedBackgroundPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-// ── 09 · Echo ─────────────────────────────────────────────────────────────────
-
-class EchoPlayerScene extends StatefulWidget {
-  final AudioPlayerState state;
-  final VoidCallback onToggleLyrics;
-
-  const EchoPlayerScene({
-    super.key,
-    required this.state,
-    required this.onToggleLyrics,
-  });
-
-  @override
-  State<EchoPlayerScene> createState() => _EchoPlayerSceneState();
-}
-
-class _EchoPlayerSceneState extends State<EchoPlayerScene>
-    with TickerProviderStateMixin {
-  late final AnimationController _waveA;
-  late final AnimationController _waveB;
-  late final AnimationController _ampController;
-
-  @override
-  void initState() {
-    super.initState();
-    _waveA = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 8),
-    );
-    _waveB = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 11),
-    );
-    _ampController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 240),
-      value: widget.state.isPlaying ? 1.0 : 0.16,
-    );
-    if (widget.state.isPlaying) {
-      _waveA.repeat();
-      _waveB.repeat();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant EchoPlayerScene oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.state.isPlaying != widget.state.isPlaying) {
-      if (widget.state.isPlaying) {
-        _waveA.repeat();
-        _waveB.repeat();
-        _ampController.animateTo(1.0);
-      } else {
-        _waveA.stop();
-        _waveB.stop();
-        _ampController.animateTo(0.16);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _waveA.dispose();
-    _waveB.dispose();
-    _ampController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final track = widget.state.currentTrack!;
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    final isDesktop = _isDesktopStage(context);
-    final isFav = context.watch<AppSettingsCubit>().isFavorite(track.id);
-
-    final waveBackdrop = RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_waveA, _waveB, _ampController]),
-        builder: (_, child) {
-          final amp = reduce ? 2.0 : 12.0 * _ampController.value;
-          final dyA = math.sin(_waveA.value * 2 * math.pi) * amp;
-          final dyB = math.cos(_waveB.value * 2 * math.pi) * amp * 0.85;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Transform.translate(
-                offset: Offset(0, dyA),
-                child: Opacity(opacity: 0.92, child: child),
-              ),
-              Transform.translate(
-                offset: Offset(0, -dyB),
-                child: Transform.flip(
-                  flipX: true,
-                  child: Opacity(opacity: 0.45, child: child),
-                ),
-              ),
-            ],
-          );
-        },
-        child: SvgPicture.asset(
-          'assets/player/echo_waves.svg',
-          fit: BoxFit.cover,
-        ),
-      ),
-    );
-
-    if (isDesktop) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 90,
-            height: 410,
-            child: waveBackdrop,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(64, 112, 64, 42),
-            child: Column(
-              children: [
-                Expanded(
-                  child: Center(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.5),
-                            blurRadius: 36,
-                            offset: const Offset(0, 18),
-                          ),
-                        ],
-                      ),
-                      child: MyWaveCoverArtwork(
-                        url: track.album?.coverUrl,
-                        width: 248,
-                        height: 248,
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                    ),
-                  ),
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const SizedBox(width: 48),
-                    Flexible(
-                      child: Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 44,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -1.1,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    PlayerFavoriteHeart(trackId: track.id, isFavorite: isFav),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  track.artist?.name ?? 'Unknown Artist',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: 18,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 540),
-                  child: PlayerScrubber(
-                    position: widget.state.position,
-                    duration: widget.state.duration,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: PlayerTransportRow(
-                    state: widget.state,
-                    lyricsHighlighted: false,
-                    onToggleLyrics: widget.onToggleLyrics,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                PlayerVolumeControl(
-                  volume: widget.state.volume,
-                  sliderWidth: 168,
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 90,
-          height: 360,
-          child: waveBackdrop,
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 68, 22, 20),
-          child: Column(
-            children: [
-              Expanded(
-                child: Center(
-                  child: MyWaveCoverArtwork(
-                    url: track.album?.coverUrl,
-                    width: 210,
-                    height: 210,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                ),
-              ),
-              Text(
-                track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                track.artist?.name ?? 'Unknown Artist',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.72),
-                  fontSize: 15,
-                ),
-              ),
-              const SizedBox(height: 16),
-              PlayerScrubber(
-                position: widget.state.position,
-                duration: widget.state.duration,
-              ),
-              const SizedBox(height: 14),
-              PlayerTransportRow(
-                state: widget.state,
-                lyricsHighlighted: false,
-                onToggleLyrics: widget.onToggleLyrics,
-              ),
-              const SizedBox(height: 10),
-              PlayerVolumeFavoriteRow(state: widget.state),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 // ── 10 · CD Case ──────────────────────────────────────────────────────────────
