@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -49,8 +52,8 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final screenH = MediaQuery.sizeOf(context).height;
-    final screenW = MediaQuery.sizeOf(context).width;
     final reduce = MediaQuery.disableAnimationsOf(context);
+    final headerTop = (!kIsWeb && Platform.isMacOS) ? 32.0 : 12.0;
 
     return CallbackShortcuts(
       bindings: {
@@ -136,25 +139,13 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                             ),
                           );
 
-                          // On wide desktop screens, center the player stage cleanly without stretching awkwardly.
-                          final content = screenW >= 900
-                              ? Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 560,
-                                    ),
-                                    child: scene,
-                                  ),
-                                )
-                              : scene;
-
                           return Stack(
                             children: [
-                              Positioned.fill(child: content),
+                              Positioned.fill(child: scene),
                               Positioned(
-                                top: 10,
-                                left: 18,
-                                right: 18,
+                                top: headerTop,
+                                left: 22,
+                                right: 22,
                                 child: PlayerHeaderBar(
                                   state: playerState,
                                   onDismiss: () => Navigator.of(context).pop(),

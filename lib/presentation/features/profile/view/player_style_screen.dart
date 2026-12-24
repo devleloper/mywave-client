@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/theme/mywave_tokens.dart';
 import '../../../../domain/entities/app_settings.dart';
@@ -253,13 +254,34 @@ class PlayerStyleThumbnail extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 Positioned(
-                  right: 4,
-                  top: 4,
-                  bottom: 4,
+                  right: 2,
+                  top: 3,
+                  bottom: 3,
                   child: AspectRatio(
                     aspectRatio: 1,
-                    child: CustomPaint(
-                      painter: _MiniVinylPainter(accent: mw.playerAccent),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      alignment: Alignment.center,
+                      children: [
+                        ClipOval(
+                          child: Image.asset(
+                            'assets/player/vinyl_pressed.png',
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        SvgPicture.asset(
+                          'assets/player/vinyl_record.svg',
+                          fit: BoxFit.contain,
+                        ),
+                        FractionallySizedBox(
+                          widthFactor: 0.34,
+                          heightFactor: 0.34,
+                          child: MyWaveCoverArtwork(
+                            url: coverUrl,
+                            circular: true,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -347,8 +369,12 @@ class PlayerStyleThumbnail extends StatelessWidget {
                 ),
               ],
             ),
-          PlayerStyle.cassette => CustomPaint(
-              painter: _MiniCassettePainter(accent: mw.playerAccent),
+          PlayerStyle.cassette => Padding(
+              padding: const EdgeInsets.all(6),
+              child: SvgPicture.asset(
+                'assets/player/cassette_body.svg',
+                fit: BoxFit.contain,
+              ),
             ),
           PlayerStyle.halo => Stack(
               alignment: Alignment.center,
@@ -411,95 +437,64 @@ class PlayerStyleThumbnail extends StatelessWidget {
                 ),
               ],
             ),
-          PlayerStyle.cdCase => Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned(
-                  right: 16,
-                  child: CustomPaint(
-                    size: const Size(48, 48),
-                    painter: _MiniCDPainter(),
-                  ),
-                ),
-                Positioned(
-                  left: 22,
-                  child: Transform.rotate(
-                    angle: 0.08,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.white54, width: 1.2),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: MyWaveCoverArtwork(
-                        url: coverUrl,
-                        width: 46,
-                        height: 46,
-                        borderRadius: BorderRadius.circular(3),
+          PlayerStyle.cdCase => Center(
+              child: SizedBox(
+                width: 96,
+                height: 60,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned(
+                      right: 4,
+                      child: ClipOval(
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.asset(
+                                'assets/player/cd_iridescent_foil.png',
+                                fit: BoxFit.cover,
+                              ),
+                              SvgPicture.asset(
+                                'assets/player/cd_disc.svg',
+                                fit: BoxFit.contain,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    Positioned(
+                      left: 10,
+                      child: Transform.rotate(
+                        angle: 0.06,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: Colors.white54,
+                              width: 1.2,
+                            ),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: MyWaveCoverArtwork(
+                            url: coverUrl,
+                            width: 48,
+                            height: 48,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
         },
       ),
     );
   }
-}
-
-class _MiniVinylPainter extends CustomPainter {
-  final Color accent;
-  _MiniVinylPainter({required this.accent});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.shortestSide / 2;
-    canvas.drawCircle(c, r, Paint()..color = const Color(0xFF15171A));
-    final groove = Paint()
-      ..color = Colors.white.withValues(alpha: 0.14)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8;
-    for (var frac = 0.48; frac < 0.96; frac += 0.1) {
-      canvas.drawCircle(c, r * frac, groove);
-    }
-    canvas.drawCircle(c, r * 0.34, Paint()..color = accent);
-    canvas.drawCircle(c, r * 0.1, Paint()..color = const Color(0xFF15171A));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _MiniCassettePainter extends CustomPainter {
-  final Color accent;
-  _MiniCassettePainter({required this.accent});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final shell = RRect.fromRectAndRadius(
-      Rect.fromLTWH(8, 6, size.width - 16, size.height - 12),
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(shell, Paint()..color = const Color(0xFF262628));
-    final label = RRect.fromRectAndRadius(
-      Rect.fromLTWH(14, 11, size.width - 28, size.height - 26),
-      const Radius.circular(4),
-    );
-    canvas.drawRRect(label, Paint()..color = const Color(0xFFF3E6C8));
-    canvas.drawRect(
-      Rect.fromLTWH(14, size.height * 0.45, size.width - 28, 8),
-      Paint()..color = accent,
-    );
-    final cy = size.height * 0.52;
-    canvas.drawCircle(Offset(size.width * 0.34, cy), 8, Paint()..color = const Color(0xFF161618));
-    canvas.drawCircle(Offset(size.width * 0.66, cy), 8, Paint()..color = const Color(0xFF161618));
-    canvas.drawCircle(Offset(size.width * 0.34, cy), 3.5, Paint()..color = const Color(0xFFF3E6C8));
-    canvas.drawCircle(Offset(size.width * 0.66, cy), 3.5, Paint()..color = const Color(0xFFF3E6C8));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _MiniHaloPainter extends CustomPainter {
@@ -529,7 +524,6 @@ class _MiniHaloPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-
 class _MiniStudioPainter extends CustomPainter {
   final Color color;
   _MiniStudioPainter({required this.color});
@@ -557,7 +551,6 @@ class _MiniStudioPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-
 class _MiniFlutedPainter extends CustomPainter {
   final Color base;
   _MiniFlutedPainter({required this.base});
@@ -574,7 +567,6 @@ class _MiniFlutedPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
-
 class _MiniEchoPainter extends CustomPainter {
   final Color accent;
   _MiniEchoPainter({required this.accent});
@@ -598,28 +590,6 @@ class _MiniEchoPainter extends CustomPainter {
       }
       canvas.drawPath(path, p);
     }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _MiniCDPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.shortestSide / 2;
-    final grad = SweepGradient(
-      colors: const [
-        Color(0xFFD5E1EC),
-        Color(0xFFA7F3E5),
-        Color(0xFFE9C3F7),
-        Color(0xFFFCE2B6),
-        Color(0xFFD5E1EC),
-      ],
-    ).createShader(Rect.fromCircle(center: c, radius: r));
-    canvas.drawCircle(c, r, Paint()..shader = grad);
-    canvas.drawCircle(c, r * 0.25, Paint()..color = const Color(0xFF202226));
   }
 
   @override

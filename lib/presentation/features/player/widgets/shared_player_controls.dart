@@ -336,9 +336,9 @@ class _WaveformBarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const barCount = 56;
+    final barCount = (size.width / 8.5).round().clamp(52, 168);
     final step = size.width / barCount;
-    final barW = math.max(2.2, step * 0.48);
+    final barW = math.max(2.0, step * 0.44);
     final midY = size.height / 2;
     final playheadX = size.width * progress;
 
@@ -349,8 +349,8 @@ class _WaveformBarPainter extends CustomPainter {
       final x = i * step + (step - barW) / 2;
       final hash = math.sin((i + 1) * 1.7 + (seed % 37) * 0.31) * 0.5 + 0.5;
       final envelope = 0.28 + 0.72 * math.sin((i / barCount) * math.pi);
-      final h = (size.height * 0.85 * (0.25 + 0.75 * hash) * envelope)
-          .clamp(6.0, size.height);
+      final h = (size.height * 0.86 * (0.22 + 0.78 * hash) * envelope)
+          .clamp(4.0, size.height);
       final rect = RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(x + barW / 2, midY), width: barW, height: h),
         const Radius.circular(2),
@@ -483,6 +483,50 @@ class PlayerTransportRow extends StatelessWidget {
               Icons.chat_bubble_outline_rounded,
               color: lyricsHighlighted ? mw.playerAccent : Colors.white70,
               size: 21,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Compact standalone volume slider used in Desktop player control panels.
+class PlayerVolumeControl extends StatelessWidget {
+  final double volume;
+  final double sliderWidth;
+
+  const PlayerVolumeControl({
+    super.key,
+    required this.volume,
+    this.sliderWidth = 148,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final mw = context.mw;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.volume_up_rounded, color: Colors.white70, size: 19),
+        const SizedBox(width: 4),
+        SizedBox(
+          width: sliderWidth,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3.5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 4.5),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
+              activeTrackColor: mw.playerAccent,
+              inactiveTrackColor: Colors.white24,
+              thumbColor: Colors.white,
+            ),
+            child: Slider(
+              value: volume.clamp(0.0, 1.0),
+              min: 0,
+              max: 1,
+              onChanged: (v) =>
+                  context.read<AudioPlayerBloc>().add(SetVolumeEvent(v)),
             ),
           ),
         ),

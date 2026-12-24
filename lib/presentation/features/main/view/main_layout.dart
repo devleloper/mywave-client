@@ -1,5 +1,7 @@
+import 'dart:io' show Platform;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -132,6 +134,10 @@ class _MainLayoutState extends State<MainLayout> {
             mainAxisSize: MainAxisSize.min,
             children: [
               BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+                buildWhen: (prev, curr) =>
+                    prev.currentTrack?.id != curr.currentTrack?.id ||
+                    prev.isPlaying != curr.isPlaying ||
+                    prev.queue.length != curr.queue.length,
                 builder: (context, state) {
                   final track = state.currentTrack;
                   if (track == null) return const SizedBox.shrink();
@@ -509,13 +515,14 @@ class DesktopSidebarNav extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final isCompactNow = compact || box.maxWidth < 150;
+          final topLogoPadding = (!kIsWeb && Platform.isMacOS) ? 44.0 : 28.0;
           return SafeArea(
             child: Column(
               children: [
                 Padding(
                   padding: EdgeInsets.fromLTRB(
                     isCompactNow ? 22 : 22,
-                    28,
+                    topLogoPadding,
                     isCompactNow ? 22 : 20,
                     32,
                   ),

@@ -308,6 +308,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await _capture(tester, key, outDir, 'desktop_01_profile_1440x900.png');
 
+    // 8. Desktop 1440x900 Player Style Grid
+    await tester.pumpWidget(host(const PlayerStyleScreen()));
+    await tester.pump(const Duration(milliseconds: 250));
+    await _capture(tester, key, outDir, 'desktop_02_player_style_grid_1440x900.png');
+
+    // 9. Desktop 1440x900 All 10 Player Styles
+    for (final style in PlayerStyle.values) {
+      await settingsCubit.setPlayerStyle(style);
+      await tester.pumpWidget(host(const AudioPlayerScreen()));
+      await tester.pump(const Duration(milliseconds: 250));
+      await _capture(tester, key, outDir, 'desktop_player_${style.apiValue}_1440x900.png');
+    }
+
     tester.view.resetPhysicalSize();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() async {
