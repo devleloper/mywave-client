@@ -1,6 +1,6 @@
 # MyWave — Audio Streaming Client
 
-MyWave is a cross-platform Flutter audio streaming client implementing the **FINAL / Claude** design system with dynamic cover-extracted theming, a unified responsive Mobile & Desktop shell, ten visual player styles over a single shared audio session, and full integration with the **MyWave Go API**.
+MyWave is a cross-platform Flutter audio streaming client implementing the **Breeze** design system with custom non-Material UI & motion primitives, Signature & Adaptive cover-extracted theming, Telegram authentication (Standalone & Telegram Mini App), hybrid personalized recommendations, six physical & atmospheric player styles over a single shared audio session, and full integration with the **MyWave Go API**.
 
 ## Platform Matrix
 
@@ -9,15 +9,15 @@ MyWave is a cross-platform Flutter audio streaming client implementing the **FIN
 | **macOS** | Compact Rail (`700–1159 px`) / Full Sidebar (`>=1160 px`) + 106 px bottom bar | Release bundle verifiable locally (unsigned without Apple signing credentials) |
 | **iOS** | Mobile floating dock (`<=699 px`) + compact mini-player + background audio + `PrivacyInfo.xcprivacy` | Unsigned archive verifiable on macOS/Xcode (`--no-codesign`) |
 | **Android** | Mobile/tablet adaptive layout + scoped `network_security_config.xml` + media service permissions | Release APK / AAB verifiable locally (unsigned without Play keystore) |
-| **Web** | Responsive Desktop & Mobile shell | Supported & built in CI |
+| **Web & Telegram Mini App** | Responsive Desktop & Mobile shell + official `Telegram.WebApp` JS bridge | Production Web release bundle compiled & verified in CI |
 
 ## Key Features
 
-- **Unified Mobile & Desktop Interface:** One responsive codebase with two independent persistent toggles — **Dark Mode** and **Match cover colors** — plus WCAG AA contrast protection (`>=4.5:1`).
-- **Off-Frame Dynamic Cover Palette:** 64×64 pixel extraction with bounded LRU cache, race-safe track-ID cancellation, pre-warming, and `#293538` fallback for missing/monochrome covers.
-- **Ten Visual Styles, One Audio Engine:** `Cinema`, `Vinyl`, `Live lyrics`, `Tides`, `Cassette`, `Halo`, `Studio`, `Prism`, `Echo`, and `CD Case` share a single queue, position, transport, repeat, favorites, volume, and quality session. Switching styles never restarts playback.
-- **Honest Audio Quality:** Preferred quality (`Automatic`, `Standard`, `High`, `Lossless`) is stored separately from the actual decoded stream metadata (`Playing now`) reported by the server or local file.
-- **Offline Collection & Security:** Local Isar library for downloaded tracks, OS secure storage for Bearer tokens, single-flight token refresh, and private state wipe on Sign Out. See [SECURITY.md](SECURITY.md).
+- **Telegram Authentication & Account Sync:** Official Telegram Login (OIDC PKCE) on standalone platforms and automatic silent `initData` authentication inside Telegram Mini App. Syncs profile, active sessions, preferences, favorites, followed artists, saved albums, playlists, and listening history across devices.
+- **Custom Breeze Design & Motion System:** Eliminates default Material visual styling with custom interactive primitives, critically damped spring physics, and fluid transitions respecting Reduce Motion.
+- **Signature & Adaptive Themes:** Two independent persistent toggles — **Dark Mode** and **Match cover colors** — backed by off-UI-thread isolate 64×64 pixel extraction, bounded LRU cache, WCAG AA contrast (`>=4.5:1`), and smooth 820ms ambient crossfades.
+- **Six Curated Player Styles + Shared Synced Lyrics Overlay:** `Cinema`, `Vinyl` (calm 15s/rev linear physics), `Tides`, `Cassette`, `Prism`, and `CD Case` share a single playback session and queue. Deprecated styles safely migrate to `Cinema`.
+- **Personalized Discovery:** My Wave infinite stream, Daily Wave Mix, Discover Weekly, Release Radar, On Repeat, Recently Played, Artist Radio, and explicit recommendation controls.
 
 ## Quickstart (with MyWave Go Backend)
 

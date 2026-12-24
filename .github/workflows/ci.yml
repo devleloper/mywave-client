@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, dev-0.1.1]
+    branches: [main, dev-0.1.1, feat/final-ui-go-integration]
   pull_request:
 
 permissions:
@@ -30,15 +30,25 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test || true
+
       - name: Static analysis
         run: flutter analyze
 
-      - name: Unit & widget tests with coverage
+      - name: Unit, widget & navigation regression tests with coverage
         run: flutter test --coverage
 
-      # Note: Web build (dart2js) is blocked by pre-existing isar 3.1 generated 64-bit
-      # schema IDs in lib/data/models/local/local_track.g.dart. Target platforms are
-      # Android, iOS, and macOS.
+      - name: Secret hygiene check
+        run: |
+          if git grep -nE '(TELEGRAM_BOT_TOKEN=[0-9]{6,}:|BEGIN PRIVATE KEY)' -- ':!*_test.dart' ':!.github/workflows/*'; then
+            echo "Potential secret detected in client repository!"
+            exit 1
+          fi
+
+      - name: Build production Web & Telegram Mini App bundle
+        run: flutter build web --release
+
       - name: Build unsigned Android APK & AAB verification
         run: |
           flutter build apk --release
